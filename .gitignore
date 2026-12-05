@@ -1,0 +1,39 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# build output
+dist/
+dist-ssr/
+*.local
+
+# environment files (never commit secrets)
+.env
+.env.*
+!.env.example
+.env.test.local
+
+# logs
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# editor / OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# test artifacts
+coverage/
+playwright-report/
+test-results/
+
+# supabase local state
+supabase/.temp/
+supabase/.branches/
