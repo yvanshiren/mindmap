@@ -3,6 +3,7 @@
     <p class="phase">P0</p>
     <h1>MindMap</h1>
     <p>工程骨架与工具链已就绪，业务功能将在后续阶段实现。</p>
+    <el-button type="primary">P0 OK</el-button>
   </main>
 </template>
 
