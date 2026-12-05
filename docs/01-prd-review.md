@@ -159,7 +159,7 @@ inbox_items(user_id, created_at)
 | Q6 | 排序与根节点约束 | Schema、移动 RPC | ✅ 已确认 A+A：整数重排；每空间单根 |
 | Q7 | MVP 边界：PWA 安装、JSON 导入、离线 | 构建、验收清单 | ✅ 已确认：PWA 安装进 MVP；JSON 导入与离线不进 |
 | Q8 | 测试与 Supabase 环境 | 测试策略、CI | ✅ 已确认：单项目 `mindmap-dev`，不用 Docker；测试账号隔离（ADR-0004） |
-| Q9 | 部署与免费计划保活 | 部署文档 | 静态托管 + 保活说明 |
+| Q9 | 部署与免费计划保活 | 部署文档 | ✅ 已确认 A：Cloudflare Pages；单项目 `mindmap-dev`，7 天无活动暂停写入 README |
 
 ## 7. 下一步
 
