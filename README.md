@@ -60,7 +60,7 @@ npm run preview
 ## 部署
 
 Cloudflare Pages 构建命令为 `npm run build`，输出目录为 `dist`，并配置
-`VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY` 环境变量。`public/_redirects` 提供 SPA 路由回退。
+`VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY` 环境变量。Workers 静态资源由平台 SPA 回退处理，不再使用 `_redirects`。
 
 ## 文档
 
