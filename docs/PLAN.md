@@ -45,7 +45,7 @@
   - 运行时：`vue`、`vue-router`、`pinia`、`element-plus`、`mind-elixir`、`@supabase/supabase-js`、`dayjs`
   - 开发：`vite`、`@vitejs/plugin-vue`、`vue-tsc`、`vitest`、`@vue/test-utils`、`jsdom`、`playwright`、`eslint`、`prettier`、`supabase`、`vite-plugin-pwa`
 - 配置：
-  - `vite.config.ts`：Vue、PWA、路径别名 `@`
+  - `vite.config.ts`：Vue、路径别名 `@`（PWA 插件仅安装依赖，manifest/SW 配置留到 P7）
   - Element Plus 按需引入（`unplugin-vue-components` + `unplugin-auto-import`）
   - `src/main.ts`、`src/App.vue`、空路由
   - `.env.example`：`VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`
