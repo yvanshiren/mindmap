@@ -129,7 +129,7 @@ tasks       + mex_id TEXT NOT NULL
             + completed_at TIMESTAMPTZ NULL
             + deleted_at TIMESTAMPTZ NULL            -- 已确认：任务软删除
             UNIQUE (map_id, mex_id)
-            UNIQUE (map_id) WHERE parent_id IS NULL AND deleted_at IS NULL  -- 已确认：单根
+            -- 单根约束：延迟约束触发器（批量 upsert 不能立即唯一，见 migrations-design §4.3）
             CHECK (parent_id <> id)
 work_sessions  CHECK (ended_at IS NULL OR ended_at > started_at)
                UNIQUE (user_id) WHERE ended_at IS NULL

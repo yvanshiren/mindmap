@@ -296,6 +296,13 @@ begin
     v_map_id := new.map_id;
   end if;
 
+  -- 删除整个任务空间时，map 行已不存在，跳过单根校验
+  if not exists (
+    select 1 from public.task_maps where id = v_map_id
+  ) then
+    return null;
+  end if;
+
   select count(*) into v_count
   from public.tasks
   where map_id = v_map_id
