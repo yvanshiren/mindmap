@@ -30,6 +30,24 @@ VITE_SUPABASE_ANON_KEY=your-anon-key
 
 未配置环境变量时，占位页仍可启动；Supabase client 只会在首次调用时创建并校验配置。
 
+## Supabase 数据库迁移
+
+首次使用先登录并链接 `mindmap-dev` 项目：
+
+```bash
+npx supabase login
+npx supabase link --project-ref hfyhpdwtxkafrdupwnex
+```
+
+应用迁移并重新生成数据库类型：
+
+```bash
+npx supabase db push --remote --yes
+npx supabase gen types typescript --linked > src/types/db.ts
+```
+
+Supabase CLI 3.5 的 `db push` 默认指向本地数据库，推送到远程必须显式加 `--remote`；非交互环境还需要 `--yes` 确认。`src/types/db.ts` 必须保持 UTF-8 编码。
+
 ## 开发
 
 ```bash
