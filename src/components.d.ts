@@ -11,6 +11,7 @@ export {}
 /* prettier-ignore */
 declare module 'vue' {
   export interface GlobalComponents {
+    ActiveBadge: typeof import('./components/work-session/ActiveBadge.vue')['default']
     AppShell: typeof import('./components/layout/AppShell.vue')['default']
     DetailPanel: typeof import('./components/layout/DetailPanel.vue')['default']
     ElAlert: typeof import('element-plus/es')['ElAlert']
@@ -24,12 +25,17 @@ declare module 'vue' {
     ElForm: typeof import('element-plus/es')['ElForm']
     ElFormItem: typeof import('element-plus/es')['ElFormItem']
     ElInput: typeof import('element-plus/es')['ElInput']
-    ElTag: typeof import('element-plus/es')['ElTag']
+    ElOption: typeof import('element-plus/es')['ElOption']
+    ElPopconfirm: typeof import('element-plus/es')['ElPopconfirm']
+    ElSelect: typeof import('element-plus/es')['ElSelect']
     MindMapCanvas: typeof import('./components/mindmap/MindMapCanvas.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SaveStatus: typeof import('./components/common/SaveStatus.vue')['default']
     Sidebar: typeof import('./components/layout/Sidebar.vue')['default']
+    StartPauseButton: typeof import('./components/work-session/StartPauseButton.vue')['default']
     TaskDetail: typeof import('./components/task/TaskDetail.vue')['default']
+    TaskStatusSelect: typeof import('./components/task/TaskStatusSelect.vue')['default']
+    WorkSessionList: typeof import('./components/task/WorkSessionList.vue')['default']
   }
 }

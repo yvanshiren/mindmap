@@ -2,6 +2,7 @@
 import MindElixir, { type MindElixirData, type NodeObj, type Topic } from 'mind-elixir'
 import 'mind-elixir/style.css'
 import {
+  computed,
   markRaw,
   nextTick,
   onBeforeUnmount,
@@ -13,10 +14,12 @@ import {
 
 import SaveStatus from '@/components/common/SaveStatus.vue'
 import { useStructureSync } from '@/composables/useStructureSync'
+import { useSessionStore } from '@/stores/session'
 import { useTasksStore } from '@/stores/tasks'
 import { toMindElixirData } from '@/utils/tree'
 
 const tasks = useTasksStore()
+const session = useSessionStore()
 const {
   conflictOpen,
   reloading,
@@ -37,6 +40,14 @@ const removeConfirmOpen = ref(false)
 const removeConfirmCount = ref(0)
 const removeConfirmTitles = ref<string[]>([])
 let pendingRemoveResolution: ((confirmed: boolean) => void) | null = null
+
+const activeTaskTitle = computed(() => {
+  const taskId = session.activeSession?.taskId
+  if (!taskId) {
+    return ''
+  }
+  return tasks.taskById(taskId)?.title ?? session.activeTask?.title ?? '任务'
+})
 
 function handleSelection(nodes: NodeObj[]) {
   const selected = nodes[0]
@@ -203,6 +214,11 @@ onBeforeUnmount(() => {
       <SaveStatus @retry="retry" />
     </div>
 
+    <div v-if="session.activeSession" class="active-session-banner" data-testid="active-session-banner">
+      <span class="active-session-dot"></span>
+      正在记录：{{ activeTaskTitle }}
+    </div>
+
     <div v-if="!tasks.tree" class="canvas-overlay">
       <div class="empty-icon" aria-hidden="true">
         <span></span>
@@ -287,6 +303,37 @@ onBeforeUnmount(() => {
   top: 14px;
   right: 14px;
   z-index: 8;
+}
+
+.active-session-banner {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 150px);
+  padding: 7px 11px;
+  overflow: hidden;
+  border: 1px solid #bbf7d0;
+  border-radius: 999px;
+  color: #166534;
+  background: rgba(240, 253, 244, 0.96);
+  box-shadow: 0 5px 16px rgba(21, 128, 61, 0.08);
+  font-size: 11px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.active-session-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.14);
 }
 
 .canvas-overlay {

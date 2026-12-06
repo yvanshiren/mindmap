@@ -19,6 +19,21 @@ function findTask(node: TaskNode, mexId: string): TaskNode | null {
   return null
 }
 
+function findTaskById(node: TaskNode, taskId: string): TaskNode | null {
+  if (node.id === taskId) {
+    return node
+  }
+
+  for (const child of node.children) {
+    const match = findTaskById(child, taskId)
+    if (match) {
+      return match
+    }
+  }
+
+  return null
+}
+
 export const useTasksStore = defineStore('tasks', {
   state: () => ({
     currentMapId: null as string | null,
@@ -33,6 +48,10 @@ export const useTasksStore = defineStore('tasks', {
   getters: {
     selectedTask(state): TaskNode | null {
       return state.tree && state.selectedId ? findTask(state.tree, state.selectedId) : null
+    },
+
+    taskById(state): (taskId: string) => TaskNode | null {
+      return (taskId) => (state.tree ? findTaskById(state.tree, taskId) : null)
     },
   },
 
@@ -59,6 +78,32 @@ export const useTasksStore = defineStore('tasks', {
 
     select(mexId: string | null) {
       this.selectedId = mexId
+    },
+
+    updateTask(
+      taskId: string,
+      patch: Partial<Pick<TaskNode, 'status' | 'completedAt'>>,
+    ) {
+      const task = this.tree ? findTaskById(this.tree, taskId) : null
+      if (task) {
+        Object.assign(task, patch)
+      }
+    },
+
+    async reloadStructure() {
+      if (!this.currentMapId) {
+        return
+      }
+
+      try {
+        const rows = await loadTasks(this.currentMapId)
+        this.tree = buildTree(rows)
+        if (this.selectedId && !findTask(this.tree, this.selectedId)) {
+          this.selectedId = null
+        }
+      } catch (error) {
+        this.error = error instanceof Error ? error.message : '加载任务失败'
+      }
     },
 
     setRevision(revision: number) {

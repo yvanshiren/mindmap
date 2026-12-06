@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 
 import AppShell from '@/components/layout/AppShell.vue'
 import MindMapCanvas from '@/components/mindmap/MindMapCanvas.vue'
 import { useMapsStore } from '@/stores/maps'
+import { useSessionStore } from '@/stores/session'
 import { useTasksStore } from '@/stores/tasks'
 
 const maps = useMapsStore()
+const session = useSessionStore()
 const tasks = useTasksStore()
 
 const currentMap = computed(() => maps.list.find((map) => map.id === maps.currentId) ?? null)
@@ -16,12 +18,17 @@ watch(
   async (mapId) => {
     if (mapId) {
       await tasks.load(mapId, currentMap.value?.revision ?? 0)
+      await session.refreshActive()
     } else {
       tasks.clear()
     }
   },
   { immediate: true },
 )
+
+onMounted(() => {
+  session.init()
+})
 </script>
 
 <template>

@@ -3,14 +3,16 @@ import { ref } from 'vue'
 
 import { syncMapStructure } from '@/services/tasks'
 import { useMapsStore } from '@/stores/maps'
+import { useSessionStore } from '@/stores/session'
 import { useTasksStore } from '@/stores/tasks'
 import type { StructureNode } from '@/types/domain'
-import { hashStructure, toStructure } from '@/utils/tree'
+import { flattenTree, hashStructure, toStructure } from '@/utils/tree'
 
 const SYNC_DELAY = 600
 
 export function useStructureSync() {
   const maps = useMapsStore()
+  const session = useSessionStore()
   const tasks = useTasksStore()
   const conflictOpen = ref(false)
   const reloading = ref(false)
@@ -121,6 +123,15 @@ export function useStructureSync() {
       if (mind === instance && tasks.currentMapId === mapId) {
         tasks.setRevision(result.revision)
         lastSavedHash = hash
+        const knownMexIds = new Set(
+          tasks.tree ? flattenTree(tasks.tree).map((node) => node.mexId) : [],
+        )
+        if (nodes.some((node) => !knownMexIds.has(node.mexId))) {
+          await tasks.reloadStructure()
+        }
+        if (result.activeSession === null) {
+          session.clearActive()
+        }
         if (!rerun) {
           tasks.setSaveStatus('saved')
         }

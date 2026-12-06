@@ -1,31 +1,25 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 
+import ActiveBadge from '@/components/work-session/ActiveBadge.vue'
+import StartPauseButton from '@/components/work-session/StartPauseButton.vue'
+import TaskStatusSelect from '@/components/task/TaskStatusSelect.vue'
+import WorkSessionList from '@/components/task/WorkSessionList.vue'
+import { useSessionStore } from '@/stores/session'
 import { useTasksStore } from '@/stores/tasks'
-import type { TaskStatus } from '@/types/domain'
+import { formatDuration, sumSessionMs } from '@/utils/time'
 
 const tasks = useTasksStore()
+const session = useSessionStore()
 const task = computed(() => tasks.selectedTask)
 
-const statusLabels: Record<TaskStatus, string> = {
-  todo: '待办',
-  in_progress: '进行中',
-  completed: '已完成',
-  on_hold: '暂缓',
-}
+const taskSessions = computed(() =>
+  task.value && session.sessionsTaskId === task.value.id ? session.sessions : [],
+)
 
-const statusType = computed<'info' | 'warning' | 'success' | 'danger'>(() => {
-  switch (task.value?.status) {
-    case 'in_progress':
-      return 'warning'
-    case 'completed':
-      return 'success'
-    case 'on_hold':
-      return 'danger'
-    default:
-      return 'info'
-  }
-})
+const totalMs = computed(() =>
+  sumSessionMs(taskSessions.value, Date.now() + session.serverOffsetMs),
+)
 </script>
 
 <template>
@@ -41,24 +35,32 @@ const statusType = computed<'info' | 'warning' | 'success' | 'danger'>(() => {
 
   <div v-else class="task-detail">
     <p class="eyebrow">TASK DETAIL</p>
-    <h2 data-testid="task-detail-title">{{ task.title }}</h2>
+    <div class="title-row">
+      <h2 data-testid="task-detail-title">{{ task.title }}</h2>
+      <ActiveBadge :task-id="task.id" />
+    </div>
 
     <div class="detail-row">
       <span class="detail-label">状态</span>
-      <el-tag :type="statusType" effect="light">{{ statusLabels[task.status] }}</el-tag>
+      <TaskStatusSelect :task="task" />
     </div>
 
-    <div class="detail-card">
-      <span class="detail-label">累计耗时</span>
-      <strong>0 分钟</strong>
-      <small>P4 实现</small>
+    <StartPauseButton :task="task" />
+
+    <div class="summary-grid">
+      <div class="detail-card summary-card">
+        <span class="detail-label">累计耗时</span>
+        <strong data-testid="total-duration" :data-ms="totalMs">
+          {{ formatDuration(totalMs) }}
+        </strong>
+      </div>
+      <div class="detail-card summary-card">
+        <span class="detail-label">记录数量</span>
+        <strong>{{ taskSessions.length }} 条</strong>
+      </div>
     </div>
 
-    <div class="detail-card">
-      <span class="detail-label">工作记录</span>
-      <p>暂无工作记录</p>
-      <small>P4 实现</small>
-    </div>
+    <WorkSessionList :task-id="task.id" />
   </div>
 </template>
 
@@ -115,7 +117,7 @@ const statusType = computed<'info' | 'warning' | 'success' | 'danger'>(() => {
 }
 
 .task-detail {
-  padding: 24px 20px;
+  padding: 24px 20px 32px;
 }
 
 .eyebrow {
@@ -126,10 +128,19 @@ const statusType = computed<'info' | 'warning' | 'success' | 'danger'>(() => {
   letter-spacing: 0.14em;
 }
 
-.task-detail h2 {
-  margin: 0 0 22px;
+.title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.title-row h2 {
+  min-width: 0;
+  margin: 0;
   color: #0f172a;
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 700;
   line-height: 1.35;
   letter-spacing: -0.025em;
@@ -140,7 +151,8 @@ const statusType = computed<'info' | 'warning' | 'success' | 'danger'>(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 18px;
+  gap: 10px;
+  padding-bottom: 16px;
   border-bottom: 1px solid #edf1f5;
 }
 
@@ -150,30 +162,25 @@ const statusType = computed<'info' | 'warning' | 'success' | 'danger'>(() => {
   font-weight: 600;
 }
 
-.detail-card {
+.summary-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
   margin-top: 14px;
-  padding: 14px;
+}
+
+.detail-card {
+  padding: 13px;
   border: 1px solid #e8edf3;
   border-radius: 11px;
   background: #fbfcfe;
 }
 
-.detail-card strong {
+.summary-card strong {
   display: block;
-  margin-top: 8px;
+  margin-top: 7px;
   color: #0f172a;
-  font-size: 19px;
+  font-size: 16px;
   font-weight: 720;
-}
-
-.detail-card p {
-  margin: 8px 0 4px;
-  color: #334155;
-  font-size: 13px;
-}
-
-.detail-card small {
-  color: #94a3b8;
-  font-size: 10px;
 }
 </style>

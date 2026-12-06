@@ -31,3 +31,12 @@ export interface StructureNode {
   title: string
   sortOrder: number
 }
+
+export interface WorkSession {
+  id: string
+  taskId: string
+  startedAt: string
+  endedAt: string | null
+  note: string | null
+  createdAt: string
+}
