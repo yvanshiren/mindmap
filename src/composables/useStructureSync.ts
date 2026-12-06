@@ -134,6 +134,7 @@ export function useStructureSync() {
           tasks.mergeTasks(addedTasks)
         }
         tasks.updateTaskTitles(nodes)
+        tasks.applyAffectedTasks(result.affectedTasks)
         if (result.activeSession === null) {
           session.clearActive()
         }

@@ -43,3 +43,9 @@ export interface WorkSession {
   note: string | null
   createdAt: string
 }
+
+export interface AffectedTask {
+  id: string
+  status: TaskStatus
+  completedAt: string | null
+}

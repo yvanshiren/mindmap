@@ -1,7 +1,13 @@
 import { defineStore } from 'pinia'
 
 import { loadTasks } from '@/services/tasks'
-import type { SaveStatus, StructureNode, Task, TaskNode } from '@/types/domain'
+import type {
+  AffectedTask,
+  SaveStatus,
+  StructureNode,
+  Task,
+  TaskNode,
+} from '@/types/domain'
 import { buildTree } from '@/utils/tree'
 
 function findTask(node: TaskNode, mexId: string): TaskNode | null {
@@ -52,6 +58,43 @@ export const useTasksStore = defineStore('tasks', {
 
     taskById(state): (taskId: string) => TaskNode | null {
       return (taskId) => (state.tree ? findTaskById(state.tree, taskId) : null)
+    },
+
+    hasChildren(state): (taskId: string) => boolean {
+      return (taskId) => {
+        const task = state.tree ? findTaskById(state.tree, taskId) : null
+        return !!task && task.children.length > 0
+      }
+    },
+
+    childProgress(state): (taskId: string) => { completed: number; total: number } {
+      return (taskId) => {
+        const task = state.tree ? findTaskById(state.tree, taskId) : null
+        if (!task) {
+          return { completed: 0, total: 0 }
+        }
+        return {
+          completed: task.children.filter((child) => child.status === 'completed').length,
+          total: task.children.length,
+        }
+      }
+    },
+
+    descendantIds(state): (taskId: string) => string[] {
+      return (taskId) => {
+        const task = state.tree ? findTaskById(state.tree, taskId) : null
+        if (!task) {
+          return []
+        }
+
+        const ids: string[] = []
+        const collect = (node: TaskNode) => {
+          ids.push(node.id)
+          node.children.forEach(collect)
+        }
+        collect(task)
+        return ids
+      }
     },
   },
 
@@ -136,6 +179,19 @@ export const useTasksStore = defineStore('tasks', {
         const task = findTask(this.tree, node.mexId)
         if (task) {
           task.title = node.title
+        }
+      }
+    },
+
+    applyAffectedTasks(affectedTasks: AffectedTask[]) {
+      if (!this.tree) {
+        return
+      }
+      for (const affected of affectedTasks) {
+        const task = findTaskById(this.tree, affected.id)
+        if (task) {
+          task.status = affected.status
+          task.completedAt = affected.completedAt
         }
       }
     },

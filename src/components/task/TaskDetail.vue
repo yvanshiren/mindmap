@@ -7,19 +7,49 @@ import TaskStatusSelect from '@/components/task/TaskStatusSelect.vue'
 import WorkSessionList from '@/components/task/WorkSessionList.vue'
 import { useSessionStore } from '@/stores/session'
 import { useTasksStore } from '@/stores/tasks'
-import { formatDuration, sumSessionMs } from '@/utils/time'
+import type { TaskStatus } from '@/types/domain'
+import { formatDuration } from '@/utils/time'
 
 const tasks = useTasksStore()
 const session = useSessionStore()
 const task = computed(() => tasks.selectedTask)
 
-const taskSessions = computed(() =>
-  task.value && session.sessionsTaskId === task.value.id ? session.sessions : [],
+const ownSessions = computed(() =>
+  task.value && session.sessionsTaskId === task.value.id ? session.ownSessions : [],
 )
 
-const totalMs = computed(() =>
-  sumSessionMs(taskSessions.value, Date.now() + session.serverOffsetMs),
+const selfMs = computed(() =>
+  task.value && session.sessionsTaskId === task.value.id ? session.selfMs : 0,
 )
+
+const subtreeMs = computed(() =>
+  task.value && session.sessionsTaskId === task.value.id ? session.subtreeMs : 0,
+)
+
+const isContainer = computed(() => (task.value ? tasks.hasChildren(task.value.id) : false))
+const progress = computed(() =>
+  task.value ? tasks.childProgress(task.value.id) : { completed: 0, total: 0 },
+)
+
+const statusLabels: Record<TaskStatus, string> = {
+  todo: '待办',
+  in_progress: '进行中',
+  completed: '已完成',
+  on_hold: '暂缓',
+}
+
+const statusType = computed<'info' | 'warning' | 'success' | 'danger'>(() => {
+  switch (task.value?.status) {
+    case 'in_progress':
+      return 'warning'
+    case 'completed':
+      return 'success'
+    case 'on_hold':
+      return 'danger'
+    default:
+      return 'info'
+  }
+})
 </script>
 
 <template>
@@ -42,23 +72,36 @@ const totalMs = computed(() =>
 
     <div class="detail-row">
       <span class="detail-label">状态</span>
-      <TaskStatusSelect :task="task" />
+      <div v-if="isContainer" class="container-status">
+        <el-tag :type="statusType" effect="light" data-testid="container-status">
+          {{ statusLabels[task.status] }}
+        </el-tag>
+        <span class="rollup-note">由子任务自动决定</span>
+        <span class="child-progress" data-testid="child-progress">
+          {{ progress.completed }}/{{ progress.total }}
+        </span>
+      </div>
+      <TaskStatusSelect v-else :task="task" />
     </div>
 
     <StartPauseButton :task="task" />
 
     <div class="summary-grid">
       <div class="detail-card summary-card">
-        <span class="detail-label">累计耗时</span>
-        <strong data-testid="total-duration" :data-ms="totalMs">
-          {{ formatDuration(totalMs) }}
+        <span class="detail-label">自身耗时</span>
+        <strong data-testid="self-duration" :data-ms="selfMs">
+          {{ formatDuration(selfMs) }}
         </strong>
       </div>
       <div class="detail-card summary-card">
-        <span class="detail-label">记录数量</span>
-        <strong>{{ taskSessions.length }} 条</strong>
+        <span class="detail-label">含子任务耗时</span>
+        <strong data-testid="subtree-duration" :data-ms="subtreeMs">
+          {{ formatDuration(subtreeMs) }}
+        </strong>
       </div>
     </div>
+
+    <p class="record-summary">当前任务记录 {{ ownSessions.length }} 条</p>
 
     <WorkSessionList :task-id="task.id" />
   </div>
@@ -156,6 +199,28 @@ const totalMs = computed(() =>
   border-bottom: 1px solid #edf1f5;
 }
 
+.container-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rollup-note {
+  color: #94a3b8;
+  font-size: 9px;
+}
+
+.child-progress {
+  padding: 3px 6px;
+  border-radius: 999px;
+  color: #475569;
+  background: #f1f5f9;
+  font-size: 9px;
+  font-weight: 700;
+}
+
 .detail-label {
   color: #64748b;
   font-size: 12px;
@@ -182,5 +247,12 @@ const totalMs = computed(() =>
   color: #0f172a;
   font-size: 16px;
   font-weight: 720;
+}
+
+.record-summary {
+  margin: 10px 2px 0;
+  color: #94a3b8;
+  font-size: 10px;
+  text-align: right;
 }
 </style>

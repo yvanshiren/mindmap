@@ -2,16 +2,18 @@
 import { computed, ref, watch } from 'vue'
 
 import { useSessionStore } from '@/stores/session'
+import { useTasksStore } from '@/stores/tasks'
 import type { WorkSession } from '@/types/domain'
 import { formatDuration, sumSessionMs } from '@/utils/time'
 
 const props = defineProps<{ taskId: string }>()
 const session = useSessionStore()
+const tasks = useTasksStore()
 const editingId = ref<string | null>(null)
 const noteDraft = ref('')
 
 const rows = computed(() =>
-  session.sessionsTaskId === props.taskId ? session.sessions : [],
+  session.sessionsTaskId === props.taskId ? session.ownSessions : [],
 )
 const nowMs = computed(() => Date.now() + session.serverOffsetMs)
 
@@ -20,7 +22,7 @@ watch(
   (taskId) => {
     editingId.value = null
     noteDraft.value = ''
-    void session.loadSessions(taskId)
+    void session.loadSessions(taskId, tasks.descendantIds(taskId))
   },
   { immediate: true },
 )

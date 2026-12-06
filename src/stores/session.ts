@@ -4,7 +4,7 @@ import { defineStore } from 'pinia'
 import {
   deleteWorkSession,
   getActiveSession,
-  listTaskSessions,
+  listSessionsForTaskIds,
   pauseActiveSession,
   setTaskStatus,
   startWorkSession,
@@ -12,6 +12,7 @@ import {
 } from '@/services/workSessions'
 import { useTasksStore } from '@/stores/tasks'
 import type { TaskNode, TaskStatus, WorkSession } from '@/types/domain'
+import { sumSessionMs } from '@/utils/time'
 
 let listening = false
 let channel: BroadcastChannel | null = null
@@ -41,6 +42,21 @@ export const useSessionStore = defineStore('session', {
     sessionsTaskId: null as string | null,
     sessionsLoading: false,
   }),
+
+  getters: {
+    ownSessions(state): WorkSession[] {
+      return state.sessions.filter((session) => session.taskId === state.sessionsTaskId)
+    },
+
+    selfMs(state): number {
+      const own = state.sessions.filter((session) => session.taskId === state.sessionsTaskId)
+      return sumSessionMs(own, Date.now() + state.serverOffsetMs)
+    },
+
+    subtreeMs(state): number {
+      return sumSessionMs(state.sessions, Date.now() + state.serverOffsetMs)
+    },
+  },
 
   actions: {
     init() {
@@ -73,9 +89,10 @@ export const useSessionStore = defineStore('session', {
       refreshTimer = setTimeout(() => {
         refreshTimer = null
         void this.refreshActive().finally(() => {
-          const task = useTasksStore().selectedTask
+          const tasks = useTasksStore()
+          const task = tasks.selectedTask
           if (task) {
-            void this.loadSessions(task.id)
+            void this.loadSessions(task.id, tasks.descendantIds(task.id))
           }
         })
       }, 500)
@@ -107,9 +124,12 @@ export const useSessionStore = defineStore('session', {
         this.activeSession = result.session
 
         const tasks = useTasksStore()
+        tasks.applyAffectedTasks(result.affectedTasks)
         tasks.updateTask(task.id, { status: 'in_progress', completedAt: null })
         this.activeTask = tasks.taskById(task.id) ?? task
-        await this.loadSessions(task.id)
+        if (tasks.selectedTask?.id === task.id) {
+          void this.loadSessions(task.id, tasks.descendantIds(task.id))
+        }
         broadcastSessionChanged()
       } catch (error) {
         ElMessage.error(errorMessage(error))
@@ -133,8 +153,10 @@ export const useSessionStore = defineStore('session', {
       try {
         const result = await pauseActiveSession(expectedTaskId)
         this.serverOffsetMs = serverOffset(result.serverNow)
-        if (targetTaskId) {
-          await this.loadSessions(targetTaskId)
+        const tasks = useTasksStore()
+        tasks.applyAffectedTasks(result.affectedTasks)
+        if (targetTaskId && tasks.selectedTask?.id === targetTaskId) {
+          void this.loadSessions(targetTaskId, tasks.descendantIds(targetTaskId))
         }
         broadcastSessionChanged()
       } catch (error) {
@@ -151,33 +173,50 @@ export const useSessionStore = defineStore('session', {
         return
       }
 
+      const tasks = useTasksStore()
+      const previousTask = tasks.taskById(taskId)
+      const previousStatus = previousTask?.status
+      const previousCompletedAt = previousTask?.completedAt
       this.loading = true
+      tasks.updateTask(taskId, {
+        status,
+        completedAt: status === 'completed' ? new Date().toISOString() : null,
+      })
+
       try {
         const result = await setTaskStatus(taskId, status)
         this.serverOffsetMs = serverOffset(result.serverNow)
-        const tasks = useTasksStore()
+        tasks.applyAffectedTasks(result.affectedTasks)
         tasks.updateTask(taskId, { status: result.status, completedAt: result.completedAt })
         this.activeSession = result.activeSession
         this.activeTask = result.activeSession
           ? tasks.taskById(result.activeSession.taskId)
           : null
-        await this.loadSessions(taskId)
+        if (tasks.selectedTask?.id === taskId) {
+          void this.loadSessions(taskId, tasks.descendantIds(taskId))
+        }
         broadcastSessionChanged()
       } catch (error) {
+        if (previousStatus) {
+          tasks.updateTask(taskId, {
+            status: previousStatus,
+            completedAt: previousCompletedAt ?? null,
+          })
+        }
         ElMessage.error(errorMessage(error))
       } finally {
         this.loading = false
       }
     },
 
-    async loadSessions(taskId: string) {
+    async loadSessions(taskId: string, taskIds: string[]) {
       const requestSeq = ++sessionsRequestSeq
       this.sessionsTaskId = taskId
       this.sessionsLoading = true
       this.sessions = []
 
       try {
-        const sessions = await listTaskSessions(taskId)
+        const sessions = await listSessionsForTaskIds(taskIds.length > 0 ? taskIds : [taskId])
         if (requestSeq !== sessionsRequestSeq || this.sessionsTaskId !== taskId) {
           return
         }

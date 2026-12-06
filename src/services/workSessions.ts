@@ -1,11 +1,12 @@
 import { getSupabaseClient } from '@/services/supabase'
-import type { TaskStatus, WorkSession } from '@/types/domain'
+import type { AffectedTask, TaskStatus, WorkSession } from '@/types/domain'
 
 export type WorkSessionErrorCode =
   | 'NOT_AUTHENTICATED'
   | 'TASK_NOT_FOUND'
   | 'SESSION_TASK_MISMATCH'
   | 'SESSION_ACTIVE'
+  | 'TASK_HAS_CHILDREN'
   | 'NETWORK'
   | 'UNKNOWN'
 
@@ -28,14 +29,16 @@ interface WorkSessionRow {
   created_at: string
 }
 
-interface StartWorkSessionResult {
+export interface StartWorkSessionResult {
   session: WorkSession
   serverNow: string
+  affectedTasks: AffectedTask[]
 }
 
-interface PauseWorkSessionResult {
+export interface PauseWorkSessionResult {
   session: WorkSession | null
   serverNow: string
+  affectedTasks: AffectedTask[]
 }
 
 export interface SetTaskStatusResult {
@@ -43,6 +46,21 @@ export interface SetTaskStatusResult {
   completedAt: string | null
   activeSession: WorkSession | null
   serverNow: string
+  affectedTasks: AffectedTask[]
+}
+
+function toAffectedTasks(value: unknown): AffectedTask[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  return value.map((item) => {
+    const row = item as { id: string; status: TaskStatus; completedAt: string | null }
+    return {
+      id: row.id,
+      status: row.status,
+      completedAt: row.completedAt,
+    }
+  })
 }
 
 function toWorkSession(row: WorkSessionRow): WorkSession {
@@ -76,6 +94,9 @@ function mapError(error: unknown): WorkSessionError {
   if (detail.includes('SESSION_ACTIVE')) {
     return new WorkSessionError('SESSION_ACTIVE', '活动记录不能删除')
   }
+  if (detail.includes('TASK_HAS_CHILDREN')) {
+    return new WorkSessionError('TASK_HAS_CHILDREN', '包含子任务，状态由子任务自动决定')
+  }
   if (
     error instanceof TypeError ||
     /failed to fetch|fetch failed|load failed|network ?error|network request failed|net::err/i.test(
@@ -106,13 +127,18 @@ export async function startWorkSession(taskId: string): Promise<StartWorkSession
       throw error
     }
 
-    const result = data as unknown as { session: WorkSessionRow; server_now: string } | null
+    const result = data as unknown as {
+      session: WorkSessionRow
+      server_now: string
+      affectedTasks?: unknown
+    } | null
     if (!result?.session) {
       throw new WorkSessionError('UNKNOWN', '开始记录失败：服务端未返回记录')
     }
     return {
       session: toWorkSession(result.session),
       serverNow: result.server_now,
+      affectedTasks: toAffectedTasks(result.affectedTasks),
     }
   })
 }
@@ -129,10 +155,12 @@ export async function pauseActiveSession(expectedTaskId?: string): Promise<Pause
     const result = data as unknown as {
       session: WorkSessionRow | null
       server_now: string
+      affectedTasks?: unknown
     } | null
     return {
       session: result?.session ? toWorkSession(result.session) : null,
       serverNow: result?.server_now ?? new Date().toISOString(),
+      affectedTasks: toAffectedTasks(result?.affectedTasks),
     }
   })
 }
@@ -154,6 +182,7 @@ export async function setTaskStatus(
       task: { status: TaskStatus; completed_at: string | null }
       activeSession: WorkSessionRow | null
       server_now: string
+      affectedTasks?: unknown
     } | null
     if (!result?.task) {
       throw new WorkSessionError('UNKNOWN', '更新任务状态失败：服务端未返回任务')
@@ -163,6 +192,7 @@ export async function setTaskStatus(
       completedAt: result.task.completed_at,
       activeSession: result.activeSession ? toWorkSession(result.activeSession) : null,
       serverNow: result.server_now,
+      affectedTasks: toAffectedTasks(result.affectedTasks),
     }
   })
 }
@@ -173,6 +203,24 @@ export async function listTaskSessions(taskId: string): Promise<WorkSession[]> {
       .from('work_sessions')
       .select('*')
       .eq('task_id', taskId)
+      .order('started_at', { ascending: false })
+    if (error) {
+      throw error
+    }
+    return ((data ?? []) as WorkSessionRow[]).map(toWorkSession)
+  })
+}
+
+export async function listSessionsForTaskIds(taskIds: string[]): Promise<WorkSession[]> {
+  if (taskIds.length === 0) {
+    return []
+  }
+
+  return run(async () => {
+    const { data, error } = await getSupabaseClient()
+      .from('work_sessions')
+      .select('*')
+      .in('task_id', taskIds)
       .order('started_at', { ascending: false })
     if (error) {
       throw error

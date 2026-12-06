@@ -1,5 +1,5 @@
 import { getSupabaseClient } from '@/services/supabase'
-import type { StructureNode, Task, TaskStatus } from '@/types/domain'
+import type { AffectedTask, StructureNode, Task, TaskStatus } from '@/types/domain'
 import type { Database } from '@/types/db'
 
 type TaskRow = Database['public']['Tables']['tasks']['Row']
@@ -55,6 +55,21 @@ export async function loadTasksByMexIds(mapId: string, mexIds: string[]): Promis
 export interface SyncStructureResult {
   revision: number
   activeSession: unknown | null
+  affectedTasks: AffectedTask[]
+}
+
+function toAffectedTasks(value: unknown): AffectedTask[] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  return value.map((item) => {
+    const row = item as { id: string; status: TaskStatus; completedAt: string | null }
+    return {
+      id: row.id,
+      status: row.status,
+      completedAt: row.completedAt,
+    }
+  })
 }
 
 export async function syncMapStructure(
@@ -76,10 +91,16 @@ export async function syncMapStructure(
     throw syncError
   }
 
-  const result = data as unknown as SyncStructureResult | null
+  const result = data as unknown as (Omit<SyncStructureResult, 'affectedTasks'> & {
+    affectedTasks?: unknown
+  }) | null
   if (!result || typeof result.revision !== 'number') {
     throw new Error('结构保存失败：服务端未返回 revision')
   }
 
-  return result
+  return {
+    revision: result.revision,
+    activeSession: result.activeSession,
+    affectedTasks: toAffectedTasks(result.affectedTasks),
+  }
 }

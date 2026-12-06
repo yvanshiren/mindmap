@@ -54,10 +54,14 @@ describe('structure sync race handling', () => {
     const fakeMind = {
       getData: () => current,
     } as unknown as MindElixir
-    const firstSync = deferred<{ revision: number; activeSession: null }>()
+    const firstSync = deferred<{
+      revision: number
+      activeSession: null
+      affectedTasks: []
+    }>()
     syncMock
       .mockReturnValueOnce(firstSync.promise)
-      .mockResolvedValueOnce({ revision: 2, activeSession: null })
+      .mockResolvedValueOnce({ revision: 2, activeSession: null, affectedTasks: [] })
 
     const sync = useStructureSync()
     sync.attach(fakeMind)
@@ -75,7 +79,7 @@ describe('structure sync race handling', () => {
     expect(tasks.saveStatus).toBe('saving')
     expect(syncMock).toHaveBeenCalledTimes(1)
 
-    firstSync.resolve({ revision: 1, activeSession: null })
+    firstSync.resolve({ revision: 1, activeSession: null, affectedTasks: [] })
 
     await vi.waitFor(() => {
       expect(syncMock).toHaveBeenCalledTimes(2)

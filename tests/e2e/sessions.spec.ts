@@ -111,7 +111,7 @@ test.describe('工作记录', () => {
     await expect(startPause).toHaveText('开始')
     await expect(page.getByTestId('session-row')).toHaveCount(1)
 
-    const total = page.getByTestId('total-duration')
+    const total = page.getByTestId('self-duration')
     expect(Number(await total.getAttribute('data-ms'))).toBeGreaterThan(0)
 
     await startPause.click()
