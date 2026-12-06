@@ -4,7 +4,7 @@
 
 ## 状态
 
-P1 已完成（Schema、RLS、RPC、表级/列级权限、14 个集成测试全部通过）；下一步 P2（认证与应用外壳）。
+P2 已完成（登录/注册/退出、会话恢复、路由守卫、应用外壳与认证 E2E）；下一步 P3（任务空间与思维导图）。
 
 ## 环境要求
 
@@ -63,7 +63,8 @@ npm run test
 npm run test:e2e
 ```
 
-`test:e2e` 当前仅包含 Playwright 配置，E2E 用例将在后续阶段补充。
+E2E 使用 `.env.test.local` 中的 `service_role` 创建并清理隔离测试账号；缺少
+`.env.local` 或 `.env.test.local` 时认证 E2E 会跳过并报告原因。`service_role` 不会进入前端产物。
 
 数据库集成测试（需要本地 `.env.test.local`，该文件已被 gitignore）：
 
