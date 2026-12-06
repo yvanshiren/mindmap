@@ -5,8 +5,9 @@ import {
   deleteMap as deleteMapRequest,
   listMaps,
   renameMap as renameMapRequest,
+  updateLayout as updateLayoutRequest,
 } from '@/services/maps'
-import type { TaskMap } from '@/types/domain'
+import type { TaskMap, TaskMapLayout } from '@/types/domain'
 
 export const useMapsStore = defineStore('maps', {
   state: () => ({
@@ -79,6 +80,22 @@ export const useMapsStore = defineStore('maps', {
       const map = this.list.find((item) => item.id === id)
       if (map) {
         map.revision = revision
+      }
+    },
+
+    async setLayout(id: string, layout: TaskMapLayout) {
+      const map = this.list.find((item) => item.id === id)
+      if (!map || map.layout === layout) {
+        return
+      }
+
+      const previous = map.layout
+      map.layout = layout
+      try {
+        await updateLayoutRequest(id, layout)
+      } catch (error) {
+        map.layout = previous
+        throw error
       }
     },
 

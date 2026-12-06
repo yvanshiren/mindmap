@@ -1,6 +1,7 @@
 import { getSupabaseClient } from '@/services/supabase'
-import type { TaskMap } from '@/types/domain'
+import type { TaskMap, TaskMapLayout } from '@/types/domain'
 import type { Database } from '@/types/db'
+import { DEFAULT_MAP_LAYOUT } from '@/utils/layout'
 
 type TaskMapRow = Database['public']['Tables']['task_maps']['Row']
 
@@ -13,6 +14,7 @@ function toTaskMap(row: TaskMapRow): TaskMap {
     id: row.id,
     title: row.title,
     revision: row.revision,
+    layout: (row.layout as TaskMapLayout | null) ?? DEFAULT_MAP_LAYOUT,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -21,7 +23,7 @@ function toTaskMap(row: TaskMapRow): TaskMap {
 export async function listMaps(): Promise<TaskMap[]> {
   const { data, error } = await getSupabaseClient()
     .from('task_maps')
-    .select('*')
+    .select('id,title,revision,layout,created_at,updated_at')
     .order('updated_at', { ascending: false })
 
   if (error) {
@@ -70,5 +72,16 @@ export async function deleteMap(id: string): Promise<void> {
 
   if (error) {
     throw new Error(`删除任务空间失败：${error.message}`)
+  }
+}
+
+export async function updateLayout(id: string, layout: TaskMapLayout): Promise<void> {
+  const { error } = await getSupabaseClient()
+    .from('task_maps')
+    .update({ layout })
+    .eq('id', id)
+
+  if (error) {
+    throw new Error(`保存空间布局失败：${error.message}`)
   }
 }

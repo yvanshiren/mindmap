@@ -2,10 +2,13 @@ export type TaskStatus = 'todo' | 'in_progress' | 'completed' | 'on_hold'
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error' | 'conflict'
 
+export type TaskMapLayout = 'right' | 'left' | 'even' | 'down'
+
 export interface TaskMap {
   id: string
   title: string
   revision: number
+  layout: TaskMapLayout
   createdAt: string
   updatedAt: string
 }

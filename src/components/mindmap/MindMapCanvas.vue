@@ -16,7 +16,14 @@ import SaveStatus from '@/components/common/SaveStatus.vue'
 import { useStructureSync } from '@/composables/useStructureSync'
 import { useSessionStore } from '@/stores/session'
 import { useTasksStore } from '@/stores/tasks'
+import type { TaskMapLayout } from '@/types/domain'
+import { directionToLayout, layoutToDirection } from '@/utils/layout'
 import { toMindElixirData } from '@/utils/tree'
+
+const props = withDefaults(defineProps<{ layout?: TaskMapLayout }>(), {
+  layout: 'right',
+})
+const emit = defineEmits<{ 'layout-change': [layout: TaskMapLayout] }>()
 
 const tasks = useTasksStore()
 const session = useSessionStore()
@@ -41,6 +48,13 @@ const removeConfirmCount = ref(0)
 const removeConfirmTitles = ref<string[]>([])
 let pendingRemoveResolution: ((confirmed: boolean) => void) | null = null
 
+const layoutOptions: Array<{ value: TaskMapLayout; label: string }> = [
+  { value: 'right', label: '右侧' },
+  { value: 'left', label: '左侧' },
+  { value: 'even', label: '均匀' },
+  { value: 'down', label: '向下' },
+]
+
 const activeTaskTitle = computed(() => {
   const taskId = session.activeSession?.taskId
   if (!taskId) {
@@ -48,6 +62,29 @@ const activeTaskTitle = computed(() => {
   }
   return tasks.taskById(taskId)?.title ?? session.activeTask?.title ?? '任务'
 })
+
+function applyLayout(layout: TaskMapLayout) {
+  const instance = mind.value
+  if (!instance) {
+    return
+  }
+
+  const direction = layoutToDirection(layout)
+  if (instance.direction !== direction) {
+    instance.direction = direction
+    instance.refresh()
+    instance.scaleFit()
+  }
+}
+
+function selectLayout(layout: TaskMapLayout) {
+  applyLayout(layout)
+  emit('layout-change', layout)
+}
+
+function handleDirectionChange(direction: number) {
+  emit('layout-change', directionToLayout(direction))
+}
 
 function handleSelection(nodes: NodeObj[]) {
   const selected = nodes[0]
@@ -126,6 +163,7 @@ function destroyMind() {
 
   instance.bus.removeListener('operation', scheduleSync)
   instance.bus.removeListener('selectNodes', handleSelection)
+  instance.bus.removeListener('changeDirection', handleDirectionChange)
   instance.container.removeEventListener('keydown', handleKeydown)
   instance.container.removeEventListener('pointerup', handlePointerUp)
   detach()
@@ -143,7 +181,7 @@ async function renderTree(data: MindElixirData) {
       const instance = markRaw(
         new MindElixir({
           el: host.value,
-          direction: MindElixir.SIDE,
+          direction: layoutToDirection(props.layout),
           editable: true,
           contextMenu: false,
           toolBar: true,
@@ -167,6 +205,7 @@ async function renderTree(data: MindElixirData) {
       if (mind.value !== instance) {
         return
       }
+      instance.bus.addListener('changeDirection', handleDirectionChange)
       attach(instance)
       instance.scaleFit()
       return
@@ -196,6 +235,11 @@ watch(
   { immediate: true, flush: 'post' },
 )
 
+watch(
+  () => props.layout,
+  (layout) => applyLayout(layout),
+)
+
 onMounted(() => {
   window.addEventListener('beforeunload', handleBeforeUnload)
 })
@@ -207,10 +251,27 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="mindmap-wrap" data-testid="mindmap-canvas">
+  <div
+    class="mindmap-wrap"
+    data-testid="mindmap-canvas"
+    :data-direction="layout"
+  >
     <div ref="host" class="mindmap-host"></div>
 
-    <div v-if="tasks.tree" class="save-status-wrap">
+    <div v-if="tasks.tree" class="canvas-tools">
+      <div class="layout-control" data-testid="layout-control" aria-label="布局">
+        <span class="layout-label">布局</span>
+        <button
+          v-for="option in layoutOptions"
+          :key="option.value"
+          class="layout-option"
+          :class="{ active: layout === option.value }"
+          type="button"
+          @click="selectLayout(option.value)"
+        >
+          {{ option.label }}
+        </button>
+      </div>
       <SaveStatus @retry="retry" />
     </div>
 
@@ -298,11 +359,53 @@ onBeforeUnmount(() => {
   background-size: 22px 22px;
 }
 
-.save-status-wrap {
+.canvas-tools {
   position: absolute;
   top: 14px;
   right: 14px;
   z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.layout-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 5px 16px rgba(15, 23, 42, 0.07);
+}
+
+.layout-label {
+  padding: 0 5px;
+  color: #94a3b8;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.layout-option {
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 999px;
+  color: #64748b;
+  background: transparent;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.layout-option:hover {
+  color: #1d4ed8;
+  background: #eff6ff;
+}
+
+.layout-option.active {
+  color: #fff;
+  background: #2563eb;
+  font-weight: 650;
 }
 
 .active-session-banner {
