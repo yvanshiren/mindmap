@@ -57,4 +57,54 @@ describe('task status rollup helpers', () => {
     expect(root.status).toBe('completed')
     expect(tasks.childProgress('root')).toEqual({ completed: 2, total: 2 })
   })
+
+  it('applies moves and deletions to the existing tree in place', () => {
+    const childA = task('a', 'mex-a', 'completed')
+    childA.parentId = 'root'
+    const moved = task('moved', 'mex-moved', 'completed')
+    moved.parentId = 'a'
+    childA.children = [moved]
+    const childB = task('b', 'mex-b', 'todo')
+    childB.parentId = 'root'
+    const root = task('root', 'mex-root', 'in_progress', [childA, childB])
+
+    const tasks = useTasksStore()
+    tasks.$patch({ tree: root, selectedId: 'mex-moved' })
+    const treeRef = tasks.tree
+
+    expect(tasks.childProgress('root')).toEqual({ completed: 1, total: 2 })
+    tasks.applyStructureSnapshot(
+      [
+        { mexId: 'mex-root', parentMexId: null, title: 'root', sortOrder: 0 },
+        { mexId: 'mex-a', parentMexId: 'mex-root', title: 'a', sortOrder: 0 },
+        { mexId: 'mex-b', parentMexId: 'mex-root', title: 'b', sortOrder: 1 },
+        { mexId: 'mex-moved', parentMexId: 'mex-b', title: 'moved', sortOrder: 0 },
+      ],
+      [],
+    )
+
+    expect(tasks.tree).toBe(treeRef)
+    expect(childA.children).toEqual([])
+    expect(childB.children).toEqual([moved])
+    expect(moved.parentId).toBe('b')
+    expect(moved.title).toBe('moved')
+    expect(tasks.childProgress('a')).toEqual({ completed: 0, total: 0 })
+    expect(tasks.childProgress('b')).toEqual({ completed: 1, total: 1 })
+    expect(tasks.descendantIds('b')).toEqual(['b', 'moved'])
+
+    tasks.selectedId = 'mex-b'
+    tasks.applyStructureSnapshot(
+      [
+        { mexId: 'mex-root', parentMexId: null, title: 'root', sortOrder: 0 },
+        { mexId: 'mex-a', parentMexId: 'mex-root', title: 'a', sortOrder: 0 },
+      ],
+      [],
+    )
+
+    expect(tasks.tree).toBe(treeRef)
+    expect(root.children).toEqual([childA])
+    expect(tasks.descendantIds('root')).toEqual(['root', 'a'])
+    expect(tasks.childProgress('root')).toEqual({ completed: 1, total: 1 })
+    expect(tasks.selectedId).toBeNull()
+  })
 })

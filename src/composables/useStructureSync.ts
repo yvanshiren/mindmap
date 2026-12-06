@@ -129,11 +129,9 @@ export function useStructureSync() {
         const missingMexIds = nodes
           .filter((node) => !knownMexIds.has(node.mexId))
           .map((node) => node.mexId)
-        if (missingMexIds.length > 0) {
-          const addedTasks = await loadTasksByMexIds(mapId, missingMexIds)
-          tasks.mergeTasks(addedTasks)
-        }
-        tasks.updateTaskTitles(nodes)
+        const addedTasks =
+          missingMexIds.length > 0 ? await loadTasksByMexIds(mapId, missingMexIds) : []
+        tasks.applyStructureSnapshot(nodes, addedTasks)
         tasks.applyAffectedTasks(result.affectedTasks)
         if (result.activeSession === null) {
           session.clearActive()

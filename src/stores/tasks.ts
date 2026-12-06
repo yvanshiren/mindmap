@@ -133,53 +133,63 @@ export const useTasksStore = defineStore('tasks', {
       }
     },
 
-    mergeTasks(tasks: Task[]) {
-      if (!this.tree || tasks.length === 0) {
+    applyStructureSnapshot(snapshot: StructureNode[], newTasks: Task[]) {
+      if (!this.tree) {
         return
       }
 
-      const existingByMexId = new Set<string>()
-      const existingById = new Map<string, TaskNode>()
+      const existingByMexId = new Map<string, TaskNode>()
       const collectExisting = (node: TaskNode) => {
-        existingByMexId.add(node.mexId)
-        existingById.set(node.id, node)
+        existingByMexId.set(node.mexId, node)
         node.children.forEach(collectExisting)
       }
       collectExisting(this.tree)
 
-      const added = tasks
-        .filter((task) => !existingByMexId.has(task.mexId))
-        .map((task) => ({ ...task, children: [] as TaskNode[] }))
-      const addedById = new Map(added.map((node) => [node.id, node]))
-      const touchedParents = new Set<TaskNode>()
+      const newByMexId = new Map(newTasks.map((task) => [task.mexId, task]))
+      const nodesByMexId = new Map<string, TaskNode>()
 
-      for (const node of added) {
-        if (node.parentId === null) {
+      for (const item of snapshot) {
+        const existing = existingByMexId.get(item.mexId)
+        if (existing) {
+          existing.title = item.title
+          existing.sortOrder = item.sortOrder
+          nodesByMexId.set(item.mexId, existing)
           continue
         }
-        const parent = existingById.get(node.parentId) ?? addedById.get(node.parentId)
-        if (parent) {
-          parent.children.push(node)
-          touchedParents.add(parent)
+
+        const added = newByMexId.get(item.mexId)
+        if (added) {
+          nodesByMexId.set(item.mexId, {
+            ...added,
+            title: item.title,
+            sortOrder: item.sortOrder,
+            children: [],
+          })
         }
       }
 
-      touchedParents.forEach((parent) => {
+      nodesByMexId.forEach((node) => {
+        node.children.splice(0, node.children.length)
+      })
+
+      for (const item of snapshot) {
+        const node = nodesByMexId.get(item.mexId)
+        if (!node) {
+          continue
+        }
+        const parent = item.parentMexId ? nodesByMexId.get(item.parentMexId) ?? null : null
+        node.parentId = parent?.id ?? null
+        parent?.children.push(node)
+      }
+
+      nodesByMexId.forEach((parent) => {
         parent.children.sort(
           (a, b) => a.sortOrder - b.sortOrder || a.mexId.localeCompare(b.mexId),
         )
       })
-    },
 
-    updateTaskTitles(nodes: StructureNode[]) {
-      if (!this.tree) {
-        return
-      }
-      for (const node of nodes) {
-        const task = findTask(this.tree, node.mexId)
-        if (task) {
-          task.title = node.title
-        }
+      if (this.selectedId && !nodesByMexId.has(this.selectedId)) {
+        this.selectedId = null
       }
     },
 

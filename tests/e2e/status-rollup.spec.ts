@@ -135,5 +135,18 @@ test.describe('父子状态滚动', () => {
     await expect
       .poll(async () => Number(await page.getByTestId('subtree-duration').getAttribute('data-ms')))
       .toBeGreaterThan(0)
+
+    await canvas.locator('.me-tpc').filter({ hasText: child1Title }).first().click()
+    await page.keyboard.press('Delete')
+    const confirmDialog = page.locator('.el-dialog').filter({ hasText: '删除任务' })
+    await expect(confirmDialog).toBeVisible()
+    await confirmDialog.getByRole('button', { name: '删除', exact: true }).click()
+    await expect(canvas.getByText(child1Title, { exact: true })).toHaveCount(0)
+    await expect(saveStatus).toHaveText('保存中')
+    await expect(saveStatus).toHaveText('已保存', { timeout: 15_000 })
+
+    await selectRoot()
+    await expect(page.getByTestId('container-status')).toHaveText('进行中')
+    await expect(page.getByTestId('child-progress')).toHaveText('1/2')
   })
 })
