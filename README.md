@@ -4,7 +4,7 @@
 
 ## 状态
 
-P0 已完成（本地验收通过；Cloudflare Pages 首次构建待确认）
+P1 已完成（Schema、RLS、RPC、表级/列级权限、14 个集成测试全部通过）；下一步 P2（认证与应用外壳）。
 
 ## 环境要求
 
@@ -65,6 +65,12 @@ npm run test:e2e
 
 `test:e2e` 当前仅包含 Playwright 配置，E2E 用例将在后续阶段补充。
 
+数据库集成测试（需要本地 `.env.test.local`，该文件已被 gitignore）：
+
+```bash
+npm run test:integration
+```
+
 ## 检查与构建
 
 ```bash
@@ -77,7 +83,7 @@ npm run preview
 
 ## 部署
 
-Cloudflare Pages 构建命令为 `npm run build`，输出目录为 `dist`，并配置
+Cloudflare Workers（静态资源）构建命令为 `npm run build`，输出目录为 `dist`，并配置
 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY` 环境变量。Workers 静态资源由平台 SPA 回退处理，不再使用 `_redirects`。
 
 ## 文档
