@@ -178,7 +178,7 @@ src/
 | Store | 状态 | 主要动作 |
 |---|---|---|
 | `auth` | session/user/loading | init、signIn、signUp、signOut |
-| `maps` | list/currentId | load、create、rename、remove |
+| `maps` | list/currentId/activeMaps/completedMaps | load、create、rename、remove、applyRootStatus |
 | `tasks` | currentTree/selectedId/saveStatus | loadTree、applyStatus、reload |
 | `session` | activeSession/serverOffset | start、pause、refresh、reconcile |
 | `inbox` | items/loading | load、capture、update、remove、convert |
@@ -268,6 +268,9 @@ export interface DayRange {
 select * from task_maps where user_id = auth.uid() order by updated_at desc
 select * from tasks where map_id = ? and deleted_at is null order by sort_order
 select * from work_sessions where user_id = auth.uid() and ended_at is null limit 1
+select map_id, id, status, completed_at from tasks where parent_id is null and deleted_at is null
+
+- 任务空间列表按根任务状态分为 `activeMaps` 与 `completedMaps`；根任务状态变化时由 `affectedTasks` 原地移动，不重新加载列表。
 ```
 
 - 任务树按 `parent_id` 在内存中组装，再转成 Mind Elixir 的嵌套结构。
@@ -382,6 +385,12 @@ Ctrl/Cmd + K 或侧栏按钮 → QuickCaptureDialog
 - 新增子任务会让已完成的容器自动回到进行中；移动/删除子任务重算旧父与新父的祖先链。
 - 服务端在 `set_task_status`、`start_work_session`、`pause_active_session`、`sync_map_structure`、`convert_inbox_items` 后重算受影响状态，并通过 `affectedTasks` 返回。
 - 客户端只原地合并 `affectedTasks`，不整树 reload、不刷新画布。
+
+### 5.9 创建幂等与删除确认
+
+- 创建任务空间：对话框与 maps store 双重 `creating` 守卫；Enter 只绑定一次提交；成功后关闭对话框并清空输入。
+- 删除任务空间：保留二次确认，但不要求输入空间名称；确认文案明确提示任务与工作记录会永久删除。
+- 已完成空间：根任务状态为 `completed` 即进入「已完成」分组；根任务重开时自动回到「任务空间」分组。
 
 ## 6. RPC 契约
 
