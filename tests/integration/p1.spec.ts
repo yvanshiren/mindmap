@@ -66,23 +66,33 @@ interface SyncNode {
 interface SyncResult {
   revision: number
   activeSession: WorkSessionRow | null
+  affectedTasks?: AffectedTask[]
 }
 
 interface SessionResult {
   session: WorkSessionRow | null
   task?: TaskRow
   server_now: string
+  affectedTasks?: AffectedTask[]
+}
+
+interface AffectedTask {
+  id: string
+  status: string
+  completedAt: string | null
 }
 
 interface StatusResult {
   task: TaskRow
   activeSession: WorkSessionRow | null
   server_now: string
+  affectedTasks?: AffectedTask[]
 }
 
 interface ConvertResult {
   tasks: TaskRow[]
   revision: number
+  affectedTasks?: AffectedTask[]
 }
 
 function expectDbError(error: { message: string } | null, code: string): void {
@@ -155,29 +165,43 @@ async function insertInboxItem(
   return data as InboxItemRow
 }
 
-async function startSession(client: SupabaseClient, taskId: string): Promise<WorkSessionRow> {
+async function startSessionResult(
+  client: SupabaseClient,
+  taskId: string,
+): Promise<SessionResult> {
   const { data, error } = await client.rpc('start_work_session', { p_task_id: taskId })
   if (error) {
     throw new Error(`start_work_session 失败：${error.message}`)
   }
-  const result = data as SessionResult
+  return data as SessionResult
+}
+
+async function startSession(client: SupabaseClient, taskId: string): Promise<WorkSessionRow> {
+  const result = await startSessionResult(client, taskId)
   if (!result.session) {
     throw new Error('start_work_session 未返回 session')
   }
   return result.session
 }
 
-async function pauseSession(
+async function pauseSessionResult(
   client: SupabaseClient,
   expectedTaskId?: string,
-): Promise<WorkSessionRow | null> {
+): Promise<SessionResult> {
   const { data, error } = await client.rpc('pause_active_session', {
     p_expected_task_id: expectedTaskId ?? null,
   })
   if (error) {
     throw new Error(`pause_active_session 失败：${error.message}`)
   }
-  return (data as SessionResult).session
+  return data as SessionResult
+}
+
+async function pauseSession(
+  client: SupabaseClient,
+  expectedTaskId?: string,
+): Promise<WorkSessionRow | null> {
+  return (await pauseSessionResult(client, expectedTaskId)).session
 }
 
 async function setStatus(
@@ -421,18 +445,22 @@ describe('P1 database integration', () => {
     const root = created.rootTask
     await syncMap(clientA, created.map.id, 0, [
       { mexId: root.mex_id, parentMexId: null, title: 'Status Root', sortOrder: 0 },
-      { mexId: 'hold-task', parentMexId: root.mex_id, title: 'Hold task', sortOrder: 0 },
+      { mexId: 'status-leaf', parentMexId: root.mex_id, title: 'Status leaf', sortOrder: 0 },
+      { mexId: 'hold-task', parentMexId: root.mex_id, title: 'Hold task', sortOrder: 1 },
     ])
 
     const tasks = await fetchTasks(clientA, created.map.id)
-    const rootTask = taskByMex(tasks, root.mex_id)
+    const statusLeaf = taskByMex(tasks, 'status-leaf')
     const holdTask = taskByMex(tasks, 'hold-task')
 
-    const session = await startSession(clientA, rootTask.id)
-    const completed = await setStatus(clientA, rootTask.id, 'completed')
+    const session = await startSession(clientA, statusLeaf.id)
+    const completed = await setStatus(clientA, statusLeaf.id, 'completed')
     expect(completed.task.status).toBe('completed')
     expect(completed.task.completed_at).not.toBeNull()
     expect(completed.activeSession).toBeNull()
+    expect(completed.affectedTasks?.map((item) => item.id)).toEqual(
+      expect.arrayContaining([statusLeaf.id]),
+    )
 
     const completedSession = await clientA
       .from('work_sessions')
@@ -441,7 +469,7 @@ describe('P1 database integration', () => {
       .single()
     expect((completedSession.data as WorkSessionRow).ended_at).not.toBeNull()
 
-    const todo = await setStatus(clientA, rootTask.id, 'todo')
+    const todo = await setStatus(clientA, statusLeaf.id, 'todo')
     expect(todo.task.status).toBe('todo')
     expect(todo.task.completed_at).toBeNull()
 
@@ -527,6 +555,11 @@ describe('P1 database integration', () => {
     const targetIds = new Set(rows.map((row) => row.target_task_id))
     expect(targetIds.has(taskOne?.id ?? '')).toBe(true)
     expect(targetIds.has(taskTwo?.id ?? '')).toBe(true)
+
+    const affectedIds = new Set((result.affectedTasks ?? []).map((item) => item.id))
+    expect(affectedIds.has(taskOne?.id ?? '')).toBe(true)
+    expect(affectedIds.has(taskTwo?.id ?? '')).toBe(true)
+    expect(affectedIds.has(root.id)).toBe(true)
 
     const repeat = await clientA.rpc('convert_inbox_items', {
       p_item_ids: [item1.id],
@@ -614,5 +647,160 @@ describe('P1 database integration', () => {
 
     const gone = await clientA.from('inbox_items').select('*').eq('id', created.id).maybeSingle()
     expect(gone.data).toBeNull()
+  })
+})
+
+describe('derived container status', () => {
+  let map: TaskMapRow
+  let root: TaskRow
+  let n3: TaskRow
+  let n31: TaskRow
+  let n32: TaskRow
+  let n4: TaskRow
+  let n41: TaskRow
+
+  function tree(n33Parent: string | null, includeN33: boolean): SyncNode[] {
+    const nodes: SyncNode[] = [
+      { mexId: root.mex_id, parentMexId: null, title: 'Root', sortOrder: 0 },
+      { mexId: 'n3', parentMexId: root.mex_id, title: '3', sortOrder: 0 },
+      { mexId: 'n31', parentMexId: 'n3', title: '3.1', sortOrder: 0 },
+      { mexId: 'n32', parentMexId: 'n3', title: '3.2', sortOrder: 1 },
+      { mexId: 'n4', parentMexId: root.mex_id, title: '4', sortOrder: 1 },
+      { mexId: 'n41', parentMexId: 'n4', title: '4.1', sortOrder: 0 },
+    ]
+    if (includeN33) {
+      nodes.push({ mexId: 'n33', parentMexId: n33Parent, title: '3.3', sortOrder: 2 })
+    }
+    return nodes
+  }
+
+  beforeAll(async () => {
+    const created = await createMap(clientA, 'Derived Status Map')
+    map = created.map
+    root = created.rootTask
+
+    await syncMap(clientA, map.id, 0, [
+      { mexId: root.mex_id, parentMexId: null, title: 'Root', sortOrder: 0 },
+      { mexId: 'n3', parentMexId: root.mex_id, title: '3', sortOrder: 0 },
+      { mexId: 'n31', parentMexId: 'n3', title: '3.1', sortOrder: 0 },
+      { mexId: 'n32', parentMexId: 'n3', title: '3.2', sortOrder: 1 },
+      { mexId: 'n4', parentMexId: root.mex_id, title: '4', sortOrder: 1 },
+      { mexId: 'n41', parentMexId: 'n4', title: '4.1', sortOrder: 0 },
+    ])
+
+    const tasks = await fetchTasks(clientA, map.id)
+    root = taskByMex(tasks, root.mex_id)
+    n3 = taskByMex(tasks, 'n3')
+    n31 = taskByMex(tasks, 'n31')
+    n32 = taskByMex(tasks, 'n32')
+    n4 = taskByMex(tasks, 'n4')
+    n41 = taskByMex(tasks, 'n41')
+  })
+
+  it('derives partial and full completion', async () => {
+    const partial = await setStatus(clientA, n31.id, 'completed')
+    expect(partial.affectedTasks?.map((item) => item.id)).toEqual(
+      expect.arrayContaining([n31.id, n3.id, root.id]),
+    )
+
+    let tasks = await fetchTasks(clientA, map.id)
+    expect(taskByMex(tasks, 'n3').status).toBe('in_progress')
+    expect(taskByMex(tasks, 'n3').completed_at).toBeNull()
+
+    const full = await setStatus(clientA, n32.id, 'completed')
+    expect(full.affectedTasks?.map((item) => item.id)).toEqual(
+      expect.arrayContaining([n32.id, n3.id, root.id]),
+    )
+
+    tasks = await fetchTasks(clientA, map.id)
+    const n3Now = taskByMex(tasks, 'n3')
+    expect(n3Now.status).toBe('completed')
+    expect(n3Now.completed_at).not.toBeNull()
+    expect(taskByMex(tasks, root.mex_id).status).toBe('in_progress')
+  })
+
+  it('reopens a completed container when a todo child is added', async () => {
+    const before = taskByMex(await fetchTasks(clientA, map.id), 'n3')
+    expect(before.status).toBe('completed')
+
+    const result = await syncMap(clientA, map.id, 1, tree('n3', true))
+    expect(result.revision).toBe(2)
+    expect(
+      result.affectedTasks?.some((item) => item.id === n3.id && item.status === 'in_progress'),
+    ).toBe(true)
+
+    const after = taskByMex(await fetchTasks(clientA, map.id), 'n3')
+    expect(after.status).toBe('in_progress')
+    expect(after.completed_at).toBeNull()
+  })
+
+  it('recalculates old and new parent chains when a child moves', async () => {
+    await setStatus(clientA, n41.id, 'completed')
+    let tasks = await fetchTasks(clientA, map.id)
+    expect(taskByMex(tasks, 'n4').status).toBe('completed')
+
+    const result = await syncMap(clientA, map.id, 2, tree('n4', true))
+    expect(result.revision).toBe(3)
+    const affectedIds = new Set((result.affectedTasks ?? []).map((item) => item.id))
+    expect(affectedIds.has(n3.id)).toBe(true)
+    expect(affectedIds.has(n4.id)).toBe(true)
+
+    tasks = await fetchTasks(clientA, map.id)
+    const n3Now = taskByMex(tasks, 'n3')
+    const n4Now = taskByMex(tasks, 'n4')
+    expect(n3Now.status).toBe('completed')
+    expect(n3Now.completed_at).not.toBeNull()
+    expect(n4Now.status).toBe('in_progress')
+    expect(n4Now.completed_at).toBeNull()
+    expect(taskByMex(tasks, root.mex_id).status).toBe('in_progress')
+  })
+
+  it('derives container status from its own active session', async () => {
+    const started = await startSessionResult(clientA, n3.id)
+    expect(started.session?.task_id).toBe(n3.id)
+    expect(
+      started.affectedTasks?.some((item) => item.id === n3.id && item.status === 'in_progress'),
+    ).toBe(true)
+
+    let tasks = await fetchTasks(clientA, map.id)
+    expect(taskByMex(tasks, 'n3').status).toBe('in_progress')
+    expect(taskByMex(tasks, 'n3').completed_at).toBeNull()
+
+    const paused = await pauseSessionResult(clientA, n3.id)
+    expect(paused.session?.ended_at).not.toBeNull()
+    expect(
+      paused.affectedTasks?.some((item) => item.id === n3.id && item.status === 'completed'),
+    ).toBe(true)
+    expect(paused.affectedTasks?.some((item) => item.id === root.id)).toBe(true)
+
+    tasks = await fetchTasks(clientA, map.id)
+    const n3Now = taskByMex(tasks, 'n3')
+    expect(n3Now.status).toBe('completed')
+    expect(n3Now.completed_at).not.toBeNull()
+  })
+
+  it('rejects manual status changes on containers', async () => {
+    const { error } = await clientA.rpc('set_task_status', {
+      p_task_id: n3.id,
+      p_status: 'completed',
+    })
+    expectDbError(error, 'TASK_HAS_CHILDREN')
+
+    const tasks = await fetchTasks(clientA, map.id)
+    expect(taskByMex(tasks, 'n3').status).toBe('completed')
+  })
+
+  it('keeps derived invariants after a full map recompute', async () => {
+    const before = taskByMex(await fetchTasks(clientA, map.id), 'n3')
+    const result = await syncMap(clientA, map.id, 3, tree('n4', true))
+    expect(result.revision).toBe(4)
+    expect(result.affectedTasks ?? []).toHaveLength(0)
+
+    const afterTasks = await fetchTasks(clientA, map.id)
+    const n3After = taskByMex(afterTasks, 'n3')
+    expect(n3After.status).toBe('completed')
+    expect(n3After.completed_at).toBe(before.completed_at)
+    expect(taskByMex(afterTasks, 'n4').status).toBe('in_progress')
+    expect(taskByMex(afterTasks, root.mex_id).status).toBe('in_progress')
   })
 })

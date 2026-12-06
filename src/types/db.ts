@@ -254,6 +254,11 @@ export type Database = {
         Args: { p_expected_task_id?: string }
         Returns: Json
       }
+      recompute_map_statuses: { Args: { p_map_id: string }; Returns: Json }
+      recompute_task_and_ancestors: {
+        Args: { p_task_id: string }
+        Returns: Json
+      }
       set_task_status: {
         Args: { p_status: string; p_task_id: string }
         Returns: Json
