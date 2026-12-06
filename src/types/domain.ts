@@ -52,3 +52,14 @@ export interface AffectedTask {
   status: TaskStatus
   completedAt: string | null
 }
+
+export type InboxItemStatus = 'pending' | 'converted'
+
+export interface InboxItem {
+  id: string
+  content: string
+  status: InboxItemStatus
+  targetTaskId: string | null
+  createdAt: string
+  updatedAt: string
+}

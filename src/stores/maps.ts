@@ -9,6 +9,8 @@ import {
 } from '@/services/maps'
 import type { AffectedTask, TaskMap, TaskMapLayout } from '@/types/domain'
 
+let mapsLoadSeq = 0
+
 export const useMapsStore = defineStore('maps', {
   state: () => ({
     list: [] as TaskMap[],
@@ -35,15 +37,22 @@ export const useMapsStore = defineStore('maps', {
 
   actions: {
     async load() {
+      const requestSeq = ++mapsLoadSeq
       this.loading = true
 
       try {
-        this.list = await listMaps()
+        const maps = await listMaps()
+        if (requestSeq !== mapsLoadSeq) {
+          return
+        }
+        this.list = maps
         if (this.currentId && !this.list.some((map) => map.id === this.currentId)) {
           this.currentId = null
         }
       } finally {
-        this.loading = false
+        if (requestSeq === mapsLoadSeq) {
+          this.loading = false
+        }
       }
     },
 
@@ -57,6 +66,7 @@ export const useMapsStore = defineStore('maps', {
 
       try {
         const map = await createMapRequest(title)
+        mapsLoadSeq += 1
         this.list.unshift(map)
         this.currentId = map.id
         return map
@@ -139,6 +149,7 @@ export const useMapsStore = defineStore('maps', {
     },
 
     reset() {
+      mapsLoadSeq += 1
       this.list = []
       this.currentId = null
       this.loading = false

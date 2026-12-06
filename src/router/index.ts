@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
 import LoginView from '@/views/LoginView.vue'
+import InboxView from '@/views/InboxView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
 import WorkspaceView from '@/views/WorkspaceView.vue'
 
@@ -38,7 +39,7 @@ const router = createRouter({
     {
       path: '/inbox',
       name: 'inbox',
-      component: PlaceholderView,
+      component: InboxView,
       meta: {
         requiresAuth: true,
         title: '收件箱',

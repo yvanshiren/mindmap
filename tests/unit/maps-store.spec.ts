@@ -3,12 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const serviceMocks = vi.hoisted(() => ({
   createMap: vi.fn(),
+  listMaps: vi.fn(),
 }))
 
 vi.mock('@/services/maps', () => ({
   createMap: serviceMocks.createMap,
   deleteMap: vi.fn(),
-  listMaps: vi.fn(),
+  listMaps: serviceMocks.listMaps,
   renameMap: vi.fn(),
   updateLayout: vi.fn(),
 }))
@@ -47,6 +48,7 @@ describe('maps store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     serviceMocks.createMap.mockReset()
+    serviceMocks.listMaps.mockReset()
   })
 
   it('groups active/completed maps and applies root status changes in place', () => {
@@ -86,6 +88,22 @@ describe('maps store', () => {
     pending.resolve(created)
     await expect(first).resolves.toBe(created)
     expect(store.creating).toBe(false)
+    expect(store.currentId).toBe('created')
+  })
+
+  it('ignores a stale map-list load that resolves after create', async () => {
+    const staleLoad = deferred<TaskMap[]>()
+    serviceMocks.listMaps.mockReturnValueOnce(staleLoad.promise)
+    const created = map('created', 'todo', null)
+    serviceMocks.createMap.mockResolvedValueOnce(created)
+    const store = useMapsStore()
+
+    const loading = store.load()
+    await store.create('New map')
+    staleLoad.resolve([])
+    await loading
+
+    expect(store.list.map((item) => item.id)).toEqual(['created'])
     expect(store.currentId).toBe('created')
   })
 })

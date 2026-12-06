@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
+import QuickCaptureDialog from '@/components/inbox/QuickCaptureDialog.vue'
 import DetailPanel from '@/components/layout/DetailPanel.vue'
 import Sidebar from '@/components/layout/Sidebar.vue'
 import { useUiStore } from '@/stores/ui'
@@ -23,14 +24,37 @@ function handleViewportChange(event: MediaQueryListEvent) {
   applyViewport(event.matches)
 }
 
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false
+  }
+  return (
+    target.isContentEditable ||
+    ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)
+  )
+}
+
+function handleGlobalKeydown(event: KeyboardEvent) {
+  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'k') {
+    return
+  }
+  if (ui.quickCaptureOpen || isEditableTarget(event.target)) {
+    return
+  }
+  event.preventDefault()
+  ui.openQuickCapture()
+}
+
 onMounted(() => {
   narrowQuery = window.matchMedia('(max-width: 899px)')
   applyViewport(narrowQuery.matches)
   narrowQuery.addEventListener('change', handleViewportChange)
+  window.addEventListener('keydown', handleGlobalKeydown)
 })
 
 onBeforeUnmount(() => {
   narrowQuery?.removeEventListener('change', handleViewportChange)
+  window.removeEventListener('keydown', handleGlobalKeydown)
 })
 </script>
 
@@ -80,6 +104,8 @@ onBeforeUnmount(() => {
     </section>
 
     <DetailPanel />
+
+    <QuickCaptureDialog />
 
     <div v-if="ui.globalLoading" class="global-loading" role="status">
       <span class="loading-spinner"></span>

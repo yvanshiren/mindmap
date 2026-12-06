@@ -5,6 +5,7 @@ export const useUiStore = defineStore('ui', {
     sidebarCollapsed: false,
     detailPanelCollapsed: false,
     globalLoading: false,
+    quickCaptureOpen: false,
   }),
 
   actions: {
@@ -26,6 +27,14 @@ export const useUiStore = defineStore('ui', {
 
     setGlobalLoading(loading: boolean) {
       this.globalLoading = loading
+    },
+
+    openQuickCapture() {
+      this.quickCaptureOpen = true
+    },
+
+    closeQuickCapture() {
+      this.quickCaptureOpen = false
     },
   },
 })

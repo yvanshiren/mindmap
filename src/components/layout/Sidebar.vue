@@ -14,7 +14,6 @@ const session = useSessionStore()
 const ui = useUiStore()
 const route = useRoute()
 const router = useRouter()
-const quickCaptureOpen = ref(false)
 
 const mapDialogOpen = ref(false)
 const mapDialogMode = ref<'create' | 'rename'>('create')
@@ -295,7 +294,7 @@ async function handleSignOut() {
         type="button"
         title="快速收集"
         aria-label="快速收集"
-        @click="quickCaptureOpen = true"
+        @click="ui.openQuickCapture()"
       >
         <span class="nav-icon">
           <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -303,7 +302,6 @@ async function handleSignOut() {
           </svg>
         </span>
         <span class="nav-label">快速收集</span>
-        <span class="nav-badge">P5</span>
       </button>
 
       <RouterLink
@@ -342,13 +340,6 @@ async function handleSignOut() {
       </button>
     </div>
   </aside>
-
-  <el-dialog v-model="quickCaptureOpen" title="快速收集" width="420px">
-    <p class="dialog-placeholder">快速收集将在 P5 实现。</p>
-    <template #footer>
-      <el-button type="primary" @click="quickCaptureOpen = false">知道了</el-button>
-    </template>
-  </el-dialog>
 
   <el-dialog v-model="mapDialogOpen" :title="mapDialogTitle" width="420px">
     <el-alert
