@@ -27,6 +27,7 @@ const {
   reloadConflict,
   copyConflictSnapshot,
   scheduleSync,
+  hasUnsavedChanges,
 } = useStructureSync()
 
 const host = ref<HTMLDivElement | null>(null)
@@ -94,7 +95,11 @@ function handlePointerUp() {
 }
 
 function handleBeforeUnload(event: BeforeUnloadEvent) {
-  if (tasks.saveStatus === 'error') {
+  if (
+    tasks.saveStatus === 'saving' ||
+    tasks.saveStatus === 'error' ||
+    hasUnsavedChanges()
+  ) {
     event.preventDefault()
     event.returnValue = ''
   }
@@ -246,7 +251,9 @@ onBeforeUnmount(() => {
       :close-on-click-modal="false"
       :close-on-press-escape="false"
     >
-      <p class="confirm-text">云端已被其他设备修改。请刷新以载入最新结构，当前本地改动不会被覆盖。</p>
+      <p class="confirm-text">
+        云端已被其他设备修改。刷新会用云端版本替换本地画布，本地未保存改动将丢失。建议先复制本地快照。
+      </p>
       <template #footer>
         <el-button @click="copyConflictSnapshot">复制本地快照</el-button>
         <el-button type="primary" :loading="reloading" @click="reloadConflict">刷新</el-button>

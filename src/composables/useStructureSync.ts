@@ -54,6 +54,11 @@ export function useStructureSync() {
       return
     }
 
+    if (running) {
+      rerun = true
+      return
+    }
+
     if (hashStructure(nodes) === lastSavedHash) {
       clearTimer()
       if (tasks.saveStatus === 'saving') {
@@ -92,15 +97,15 @@ export function useStructureSync() {
     }
 
     const hash = hashStructure(nodes)
+    if (running) {
+      rerun = true
+      return
+    }
+
     if (hash === lastSavedHash) {
       if (tasks.currentMapId === mapId) {
         tasks.setSaveStatus('saved')
       }
-      return
-    }
-
-    if (running) {
-      rerun = true
       return
     }
 
@@ -116,7 +121,9 @@ export function useStructureSync() {
       if (mind === instance && tasks.currentMapId === mapId) {
         tasks.setRevision(result.revision)
         lastSavedHash = hash
-        tasks.setSaveStatus('saved')
+        if (!rerun) {
+          tasks.setSaveStatus('saved')
+        }
       }
     } catch (error) {
       if (mind === instance && tasks.currentMapId === mapId) {
@@ -133,7 +140,7 @@ export function useStructureSync() {
       if (rerun) {
         rerun = false
         if (!conflictOpen.value && tasks.saveStatus !== 'error') {
-          scheduleSync()
+          void syncNow()
         }
       }
     }
@@ -197,6 +204,10 @@ export function useStructureSync() {
     }
   }
 
+  function hasUnsavedChanges() {
+    return !!mind && !!lastSavedHash && hashStructure(readSnapshot()) !== lastSavedHash
+  }
+
   return {
     conflictOpen,
     reloading,
@@ -207,5 +218,6 @@ export function useStructureSync() {
     reloadConflict,
     copyConflictSnapshot,
     scheduleSync,
+    hasUnsavedChanges,
   }
 }
