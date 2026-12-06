@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import TaskDetail from '@/components/task/TaskDetail.vue'
 import { useUiStore } from '@/stores/ui'
 
 const ui = useUiStore()
@@ -22,15 +23,7 @@ const ui = useUiStore()
       </button>
     </header>
 
-    <div class="detail-body">
-      <div class="detail-empty-icon" aria-hidden="true">
-        <span></span>
-        <span></span>
-        <span></span>
-      </div>
-      <p>选择一个任务查看详情</p>
-      <small>任务状态、累计耗时与工作记录将在这里显示。</small>
-    </div>
+    <div class="detail-body"><TaskDetail /></div>
   </aside>
 </template>
 
@@ -78,53 +71,7 @@ const ui = useUiStore()
 
 .detail-body {
   height: calc(100% - 64px);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 28px;
-  text-align: center;
-}
-
-.detail-empty-icon {
-  width: 54px;
-  height: 54px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  justify-content: center;
-  padding: 12px;
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  background: #f8fafc;
-}
-
-.detail-empty-icon span {
-  height: 3px;
-  border-radius: 99px;
-  background: #cbd5e1;
-}
-
-.detail-empty-icon span:nth-child(2) {
-  width: 72%;
-}
-
-.detail-empty-icon span:nth-child(3) {
-  width: 48%;
-}
-
-.detail-body p {
-  margin: 18px 0 7px;
-  color: #334155;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.detail-body small {
-  max-width: 220px;
-  color: #94a3b8;
-  font-size: 12px;
-  line-height: 1.6;
+  overflow: auto;
 }
 
 .collapsed {

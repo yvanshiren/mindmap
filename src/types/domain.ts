@@ -1,0 +1,31 @@
+export type TaskStatus = 'todo' | 'in_progress' | 'completed' | 'on_hold'
+
+export interface TaskMap {
+  id: string
+  title: string
+  revision: number
+  createdAt: string
+  updatedAt: string
+}
+
+export interface Task {
+  id: string
+  mapId: string
+  mexId: string
+  parentId: string | null
+  title: string
+  status: TaskStatus
+  sortOrder: number
+  completedAt: string | null
+}
+
+export interface TaskNode extends Task {
+  children: TaskNode[]
+}
+
+export interface StructureNode {
+  mexId: string
+  parentMexId: string | null
+  title: string
+  sortOrder: number
+}

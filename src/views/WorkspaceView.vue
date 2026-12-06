@@ -1,29 +1,51 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed, watch } from 'vue'
 
 import AppShell from '@/components/layout/AppShell.vue'
+import MindMapCanvas from '@/components/mindmap/MindMapCanvas.vue'
+import { useMapsStore } from '@/stores/maps'
+import { useTasksStore } from '@/stores/tasks'
 
-const route = useRoute()
-const title = computed(() => route.meta.title ?? '任务空间')
-const placeholder = computed(() => route.meta.placeholder ?? '内容将在后续阶段实现。')
+const maps = useMapsStore()
+const tasks = useTasksStore()
+
+const currentMap = computed(() => maps.list.find((map) => map.id === maps.currentId) ?? null)
+
+watch(
+  () => maps.currentId,
+  async (mapId) => {
+    if (mapId) {
+      await tasks.load(mapId)
+    } else {
+      tasks.clear()
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
   <AppShell>
     <section class="workspace-page">
-      <header class="page-heading">
-        <p class="eyebrow">WORKSPACE</p>
-        <h1>{{ title }}</h1>
-        <p>{{ placeholder }}</p>
+      <header class="workspace-heading">
+        <div>
+          <p class="eyebrow">TASK SPACE</p>
+          <h1>{{ currentMap?.title ?? '任务空间' }}</h1>
+          <p>只读预览当前任务树，选择节点查看任务详情。</p>
+        </div>
+        <span v-if="currentMap" class="readonly-badge">只读预览</span>
       </header>
 
-      <div class="placeholder-surface">
-        <div class="surface-grid" aria-hidden="true"></div>
-        <div class="surface-content">
-          <span class="phase-tag">P2 · 应用外壳</span>
-          <el-empty description="当前页面为占位内容" :image-size="86" />
-        </div>
+      <el-alert
+        v-if="tasks.error"
+        class="workspace-error"
+        type="error"
+        :closable="false"
+        :title="tasks.error"
+      />
+
+      <div class="canvas-panel">
+        <MindMapCanvas />
       </div>
     </section>
   </AppShell>
@@ -31,74 +53,74 @@ const placeholder = computed(() => route.meta.placeholder ?? '内容将在后续
 
 <style scoped>
 .workspace-page {
-  max-width: 1120px;
-  margin: 0 auto;
+  height: calc(100vh - 132px);
+  min-height: 520px;
+  display: flex;
+  flex-direction: column;
 }
 
-.page-heading {
-  margin-bottom: 26px;
+.workspace-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 20px;
 }
 
 .eyebrow {
-  margin: 0 0 8px;
+  margin: 0 0 7px;
   color: #2563eb;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 750;
   letter-spacing: 0.15em;
 }
 
-.page-heading h1 {
+.workspace-heading h1 {
   margin: 0;
   color: #0f172a;
-  font-size: clamp(28px, 4vw, 38px);
+  font-size: clamp(26px, 3vw, 34px);
   font-weight: 720;
   letter-spacing: -0.04em;
 }
 
-.page-heading > p:last-child {
-  margin: 10px 0 0;
+.workspace-heading p:last-child {
+  margin: 7px 0 0;
   color: #64748b;
-  font-size: 14px;
-  line-height: 1.65;
+  font-size: 13px;
 }
 
-.placeholder-surface {
-  position: relative;
-  min-height: min(540px, calc(100vh - 220px));
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  border: 1px solid #e4e9f0;
-  border-radius: 18px;
-  background: #fff;
-  box-shadow: 0 14px 40px rgba(15, 23, 42, 0.045);
-}
-
-.surface-grid {
-  position: absolute;
-  inset: 0;
-  opacity: 0.55;
-  background-image: radial-gradient(#dbe3ec 1px, transparent 1px);
-  background-size: 22px 22px;
-  mask-image: linear-gradient(to bottom, black, transparent 86%);
-}
-
-.surface-content {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 28px;
-}
-
-.phase-tag {
-  margin-bottom: 8px;
+.readonly-badge {
+  flex: 0 0 auto;
   padding: 5px 9px;
   border: 1px solid #dbeafe;
   border-radius: 999px;
   color: #1d4ed8;
   background: #eff6ff;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 650;
+}
+
+.workspace-error {
+  margin-bottom: 12px;
+}
+
+.canvas-panel {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  border: 1px solid #e4e9f0;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 14px 40px rgba(15, 23, 42, 0.045);
+}
+
+@media (max-width: 899px) {
+  .workspace-page {
+    height: calc(100vh - 116px);
+  }
+
+  .workspace-heading {
+    align-items: flex-start;
+  }
 }
 </style>

@@ -1,23 +1,35 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { RouterLink, useRouter } from 'vue-router'
+import { computed, onMounted, ref } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
+import { useMapsStore } from '@/stores/maps'
 import { useUiStore } from '@/stores/ui'
+import type { TaskMap } from '@/types/domain'
 
 const auth = useAuthStore()
+const maps = useMapsStore()
 const ui = useUiStore()
+const route = useRoute()
 const router = useRouter()
 const quickCaptureOpen = ref(false)
+
+const mapDialogOpen = ref(false)
+const mapDialogMode = ref<'create' | 'rename'>('create')
+const mapTitleInput = ref('')
+const editingMap = ref<TaskMap | null>(null)
+const mapDialogError = ref('')
+const mapActionLoading = ref(false)
+const mapLoadError = ref('')
+
+const deleteDialogOpen = ref(false)
+const deletingMap = ref<TaskMap | null>(null)
+const deleteConfirmName = ref('')
+const deleteError = ref('')
 
 defineOptions({ name: 'AppSidebar' })
 
 const navigation = [
-  {
-    label: '任务空间',
-    to: '/workspace',
-    icon: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
-  },
   {
     label: '收件箱',
     to: '/inbox',
@@ -34,6 +46,116 @@ const navigation = [
     icon: 'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM19.4 15a1.7 1.7 0 0 0 .34 1.86l.06.06-2.12 2.12-.06-.06a1.7 1.7 0 0 0-1.86-.34 1.7 1.7 0 0 0-1.03 1.56V20h-3v-.09A1.7 1.7 0 0 0 10.68 18a1.7 1.7 0 0 0-1.86.34l-.06.06-2.12-2.12.06-.06A1.7 1.7 0 0 0 7.04 15a1.7 1.7 0 0 0-1.56-1.03H5v-3h.09A1.7 1.7 0 0 0 6.68 9.9a1.7 1.7 0 0 0-.34-1.86l-.06-.06 2.12-2.12.06.06A1.7 1.7 0 0 0 10.32 6.2a1.7 1.7 0 0 0 1.03-1.56V4h3v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.86-.34l.06-.06 2.12 2.12-.06.06a1.7 1.7 0 0 0-.34 1.86 1.7 1.7 0 0 0 1.56 1.03H20v3h-.09A1.7 1.7 0 0 0 19.4 15z',
   },
 ]
+
+const mapDialogTitle = computed(() =>
+  mapDialogMode.value === 'create' ? '新建任务空间' : '重命名任务空间',
+)
+
+const canConfirmDelete = computed(
+  () => !!deletingMap.value && deleteConfirmName.value === deletingMap.value.title,
+)
+
+onMounted(async () => {
+  try {
+    await maps.load()
+    if (!maps.currentId && maps.list[0]) {
+      maps.select(maps.list[0].id)
+    }
+  } catch (error) {
+    mapLoadError.value = error instanceof Error ? error.message : '加载任务空间失败'
+  }
+})
+
+function openCreateMap() {
+  mapDialogMode.value = 'create'
+  editingMap.value = null
+  mapTitleInput.value = ''
+  mapDialogError.value = ''
+  mapDialogOpen.value = true
+}
+
+function openRenameMap(map: TaskMap) {
+  mapDialogMode.value = 'rename'
+  editingMap.value = map
+  mapTitleInput.value = map.title
+  mapDialogError.value = ''
+  mapDialogOpen.value = true
+}
+
+function openDeleteMap(map: TaskMap) {
+  deletingMap.value = map
+  deleteConfirmName.value = ''
+  deleteError.value = ''
+  deleteDialogOpen.value = true
+}
+
+async function submitMapDialog() {
+  const title = mapTitleInput.value.trim()
+  if (!title) {
+    mapDialogError.value = '请输入空间名称'
+    return
+  }
+  if (title.length > 200) {
+    mapDialogError.value = '空间名称不能超过 200 个字符'
+    return
+  }
+
+  mapActionLoading.value = true
+  mapDialogError.value = ''
+
+  try {
+    if (mapDialogMode.value === 'create') {
+      await maps.create(title)
+      mapDialogOpen.value = false
+      if (route.name !== 'workspace') {
+        await router.push('/workspace')
+      }
+      return
+    }
+
+    if (editingMap.value) {
+      await maps.rename(editingMap.value.id, title)
+    }
+    mapDialogOpen.value = false
+  } catch (error) {
+    mapDialogError.value = error instanceof Error ? error.message : '保存任务空间失败'
+  } finally {
+    mapActionLoading.value = false
+  }
+}
+
+async function confirmDeleteMap() {
+  if (!deletingMap.value || !canConfirmDelete.value) {
+    return
+  }
+
+  mapActionLoading.value = true
+  deleteError.value = ''
+
+  try {
+    await maps.remove(deletingMap.value.id)
+    deleteDialogOpen.value = false
+  } catch (error) {
+    deleteError.value = error instanceof Error ? error.message : '删除任务空间失败'
+  } finally {
+    mapActionLoading.value = false
+  }
+}
+
+function handleMapCommand(command: string, map: TaskMap) {
+  if (command === 'rename') {
+    openRenameMap(map)
+  } else if (command === 'delete') {
+    openDeleteMap(map)
+  }
+}
+
+async function selectMap(map: TaskMap) {
+  maps.select(map.id)
+  if (route.name !== 'workspace') {
+    await router.push('/workspace')
+  }
+}
 
 async function handleSignOut() {
   try {
@@ -52,23 +174,52 @@ async function handleSignOut() {
       <span class="brand-copy">MindMap</span>
     </div>
 
-    <nav class="sidebar-nav" aria-label="主导航">
-      <RouterLink
-        v-for="item in navigation"
-        :key="item.to"
-        :to="item.to"
-        class="nav-item"
-        :title="item.label"
-        :aria-label="item.label"
-      >
-        <span class="nav-icon">
+    <section class="map-section" aria-label="任务空间列表">
+      <div class="map-heading">
+        <span>任务空间</span>
+        <button class="add-map" type="button" aria-label="新建空间" @click="openCreateMap">
           <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path :d="item.icon" />
+            <path d="M12 5v14M5 12h14" />
           </svg>
-        </span>
-        <span class="nav-label">{{ item.label }}</span>
-      </RouterLink>
+          新建
+        </button>
+      </div>
 
+      <div class="map-list">
+        <p v-if="mapLoadError" class="map-message error">{{ mapLoadError }}</p>
+        <p v-else-if="maps.loading && maps.list.length === 0" class="map-message">加载中…</p>
+        <p v-else-if="maps.list.length === 0" class="map-message">还没有任务空间</p>
+
+        <div
+          v-for="map in maps.list"
+          :key="map.id"
+          class="map-row"
+          :class="{ active: maps.currentId === map.id }"
+        >
+          <button
+            class="map-select"
+            type="button"
+            :aria-label="map.title"
+            @click="selectMap(map)"
+          >
+            <span class="map-dot">{{ map.title.slice(0, 1).toUpperCase() }}</span>
+            <span class="map-name" :title="map.title">{{ map.title }}</span>
+          </button>
+
+          <el-dropdown trigger="click" @command="(command: string) => handleMapCommand(command, map)">
+            <button class="map-more" type="button" :aria-label="`${map.title} 操作`">···</button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="rename">重命名</el-dropdown-item>
+                <el-dropdown-item command="delete">删除</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </div>
+      </div>
+    </section>
+
+    <nav class="sidebar-nav" aria-label="主导航">
       <button
         class="nav-item quick-capture"
         type="button"
@@ -84,6 +235,22 @@ async function handleSignOut() {
         <span class="nav-label">快速收集</span>
         <span class="nav-badge">P5</span>
       </button>
+
+      <RouterLink
+        v-for="item in navigation"
+        :key="item.to"
+        :to="item.to"
+        class="nav-item"
+        :title="item.label"
+        :aria-label="item.label"
+      >
+        <span class="nav-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path :d="item.icon" />
+          </svg>
+        </span>
+        <span class="nav-label">{{ item.label }}</span>
+      </RouterLink>
     </nav>
 
     <div class="sidebar-footer">
@@ -110,6 +277,62 @@ async function handleSignOut() {
     <p class="dialog-placeholder">快速收集将在 P5 实现。</p>
     <template #footer>
       <el-button type="primary" @click="quickCaptureOpen = false">知道了</el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog v-model="mapDialogOpen" :title="mapDialogTitle" width="420px">
+    <el-alert
+      v-if="mapDialogError"
+      class="dialog-alert"
+      type="error"
+      :closable="false"
+      :title="mapDialogError"
+    />
+    <el-form @submit.prevent="submitMapDialog">
+      <el-form-item label="空间名称">
+        <el-input
+          v-model="mapTitleInput"
+          maxlength="200"
+          show-word-limit
+          placeholder="例如：工作"
+          autofocus
+          @keyup.enter="submitMapDialog"
+        />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button :disabled="mapActionLoading" @click="mapDialogOpen = false">取消</el-button>
+      <el-button type="primary" :loading="mapActionLoading" @click="submitMapDialog">
+        {{ mapDialogMode === 'create' ? '创建' : '保存' }}
+      </el-button>
+    </template>
+  </el-dialog>
+
+  <el-dialog v-model="deleteDialogOpen" title="删除任务空间" width="420px">
+    <el-alert v-if="deleteError" class="dialog-alert" type="error" :closable="false" :title="deleteError" />
+    <p class="delete-warning">
+      确定删除「{{ deletingMap?.title }}」？其中的全部任务也会一并删除。
+    </p>
+    <el-form @submit.prevent="confirmDeleteMap">
+      <el-form-item label="输入空间名称确认">
+        <el-input
+          v-model="deleteConfirmName"
+          :placeholder="deletingMap?.title"
+          autocomplete="off"
+          @keyup.enter="confirmDeleteMap"
+        />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button :disabled="mapActionLoading" @click="deleteDialogOpen = false">取消</el-button>
+      <el-button
+        type="danger"
+        :disabled="!canConfirmDelete"
+        :loading="mapActionLoading"
+        @click="confirmDeleteMap"
+      >
+        确认删除
+      </el-button>
     </template>
   </el-dialog>
 </template>
@@ -159,17 +382,172 @@ async function handleSignOut() {
   letter-spacing: -0.03em;
 }
 
-.sidebar-nav {
+.map-section {
+  min-height: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
+  padding: 16px 12px 8px;
+  border-bottom: 1px solid #f0f3f7;
+}
+
+.map-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 6px 11px;
+  color: #94a3b8;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+}
+
+.add-map {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 6px;
+  color: #2563eb;
+  background: #eff6ff;
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.add-map:hover {
+  background: #dbeafe;
+}
+
+.add-map svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.map-list {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+}
+
+.map-message {
+  margin: 8px 6px;
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.map-message.error {
+  color: #b91c1c;
+}
+
+.map-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  margin-bottom: 2px;
+  border-radius: 8px;
+}
+
+.map-row:hover,
+.map-row.active {
+  background: #f3f7ff;
+}
+
+.map-row.active {
+  box-shadow: inset 2px 0 #2563eb;
+}
+
+.map-select {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 4px 8px 9px;
+  border: 0;
+  border-radius: 8px;
+  color: #475569;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.map-row.active .map-select {
+  color: #1d4ed8;
+  font-weight: 650;
+}
+
+.map-dot {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: #64748b;
+  background: #eef2f7;
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.map-row.active .map-dot {
+  color: #1d4ed8;
+  background: #dbeafe;
+}
+
+.map-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-more {
+  width: 25px;
+  height: 28px;
+  flex: 0 0 25px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: #94a3b8;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.map-row:hover .map-more,
+.map-row.active .map-more,
+.map-more:focus-visible {
+  opacity: 1;
+}
+
+.map-more:hover {
+  color: #334155;
+  background: #e8eef7;
+}
+
+.sidebar-nav {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
   gap: 4px;
-  padding: 18px 12px;
+  padding: 10px 12px 14px;
 }
 
 .nav-item {
   width: 100%;
-  height: 42px;
+  height: 38px;
   display: flex;
   align-items: center;
   gap: 11px;
@@ -178,7 +556,7 @@ async function handleSignOut() {
   border-radius: 9px;
   color: #64748b;
   background: transparent;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 520;
   text-align: left;
   text-decoration: none;
@@ -303,11 +681,27 @@ async function handleSignOut() {
   stroke-linejoin: round;
 }
 
+.dialog-placeholder,
+.delete-warning {
+  margin: 0;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.dialog-alert {
+  margin-bottom: 16px;
+}
+
 .collapsed .brand-copy,
 .collapsed .nav-label,
 .collapsed .nav-badge,
 .collapsed .account-copy,
 .collapsed .sign-out span {
+  display: none;
+}
+
+.collapsed .map-section {
   display: none;
 }
 
@@ -341,12 +735,6 @@ async function handleSignOut() {
   padding: 0;
 }
 
-.dialog-placeholder {
-  margin: 0;
-  color: #475569;
-  font-size: 14px;
-}
-
 @media (max-width: 899px) {
   .sidebar {
     position: fixed;
@@ -367,6 +755,10 @@ async function handleSignOut() {
   .collapsed .account-copy,
   .collapsed .sign-out span {
     display: initial;
+  }
+
+  .collapsed .map-section {
+    display: flex;
   }
 
   .collapsed .sidebar-brand {
