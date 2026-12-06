@@ -22,11 +22,12 @@ const mapTitleInput = ref('')
 const editingMap = ref<TaskMap | null>(null)
 const mapDialogError = ref('')
 const mapActionLoading = ref(false)
+const creatingMap = ref(false)
 const mapLoadError = ref('')
+const completedMapsOpen = ref(false)
 
 const deleteDialogOpen = ref(false)
 const deletingMap = ref<TaskMap | null>(null)
-const deleteConfirmName = ref('')
 const deleteError = ref('')
 
 defineOptions({ name: 'AppSidebar' })
@@ -53,15 +54,14 @@ const mapDialogTitle = computed(() =>
   mapDialogMode.value === 'create' ? '新建任务空间' : '重命名任务空间',
 )
 
-const canConfirmDelete = computed(
-  () => !!deletingMap.value && deleteConfirmName.value === deletingMap.value.title,
-)
-
 onMounted(async () => {
   try {
     await maps.load()
-    if (!maps.currentId && maps.list[0]) {
-      maps.select(maps.list[0].id)
+    if (!maps.currentId) {
+      const first = maps.activeMaps[0] ?? maps.list[0]
+      if (first) {
+        maps.select(first.id)
+      }
     }
   } catch (error) {
     mapLoadError.value = error instanceof Error ? error.message : '加载任务空间失败'
@@ -86,12 +86,16 @@ function openRenameMap(map: TaskMap) {
 
 function openDeleteMap(map: TaskMap) {
   deletingMap.value = map
-  deleteConfirmName.value = ''
   deleteError.value = ''
   deleteDialogOpen.value = true
 }
 
 async function submitMapDialog() {
+  const isCreate = mapDialogMode.value === 'create'
+  if (isCreate && creatingMap.value) {
+    return
+  }
+
   const title = mapTitleInput.value.trim()
   if (!title) {
     mapDialogError.value = '请输入空间名称'
@@ -102,13 +106,20 @@ async function submitMapDialog() {
     return
   }
 
+  if (isCreate) {
+    creatingMap.value = true
+  }
   mapActionLoading.value = true
   mapDialogError.value = ''
 
   try {
-    if (mapDialogMode.value === 'create') {
-      await maps.create(title)
+    if (isCreate) {
+      const created = await maps.create(title)
+      if (!created) {
+        return
+      }
       mapDialogOpen.value = false
+      mapTitleInput.value = ''
       if (route.name !== 'workspace') {
         await router.push('/workspace')
       }
@@ -119,15 +130,19 @@ async function submitMapDialog() {
       await maps.rename(editingMap.value.id, title)
     }
     mapDialogOpen.value = false
+    mapTitleInput.value = ''
   } catch (error) {
     mapDialogError.value = error instanceof Error ? error.message : '保存任务空间失败'
   } finally {
+    if (isCreate) {
+      creatingMap.value = false
+    }
     mapActionLoading.value = false
   }
 }
 
 async function confirmDeleteMap() {
-  if (!deletingMap.value || !canConfirmDelete.value) {
+  if (!deletingMap.value) {
     return
   }
 
@@ -190,11 +205,11 @@ async function handleSignOut() {
 
       <div class="map-list">
         <p v-if="mapLoadError" class="map-message error">{{ mapLoadError }}</p>
-        <p v-else-if="maps.loading && maps.list.length === 0" class="map-message">加载中…</p>
-        <p v-else-if="maps.list.length === 0" class="map-message">还没有任务空间</p>
+        <p v-else-if="maps.loading && maps.activeMaps.length === 0" class="map-message">加载中…</p>
+        <p v-else-if="maps.activeMaps.length === 0" class="map-message">还没有任务空间</p>
 
         <div
-          v-for="map in maps.list"
+          v-for="map in maps.activeMaps"
           :key="map.id"
           class="map-row"
           :class="{ active: maps.currentId === map.id }"
@@ -219,6 +234,58 @@ async function handleSignOut() {
             </template>
           </el-dropdown>
         </div>
+
+        <section class="completed-maps">
+          <button
+            class="completed-heading"
+            type="button"
+            data-testid="completed-maps-toggle"
+            :aria-expanded="completedMapsOpen"
+            @click="completedMapsOpen = !completedMapsOpen"
+          >
+            <span>已完成</span>
+            <span class="completed-count" data-testid="completed-maps-count">
+              {{ maps.completedMaps.length }}
+            </span>
+            <svg viewBox="0 0 24 24" :class="{ open: completedMapsOpen }" aria-hidden="true">
+              <path d="m8 10 4 4 4-4" />
+            </svg>
+          </button>
+
+          <div v-if="completedMapsOpen" class="completed-list" data-testid="completed-maps-list">
+            <p v-if="maps.completedMaps.length === 0" class="completed-empty">暂无已完成空间</p>
+
+            <div
+              v-for="map in maps.completedMaps"
+              :key="map.id"
+              class="map-row completed-row"
+              :class="{ active: maps.currentId === map.id }"
+            >
+              <button
+                class="map-select"
+                type="button"
+                :aria-label="map.title"
+                @click="selectMap(map)"
+              >
+                <span class="map-dot">{{ map.title.slice(0, 1).toUpperCase() }}</span>
+                <span class="map-name" :title="map.title">{{ map.title }}</span>
+              </button>
+
+              <el-dropdown
+                trigger="click"
+                @command="(command: string) => handleMapCommand(command, map)"
+              >
+                <button class="map-more" type="button" :aria-label="`${map.title} 操作`">···</button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="rename">重命名</el-dropdown-item>
+                    <el-dropdown-item command="delete">删除</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
+          </div>
+        </section>
       </div>
     </section>
 
@@ -291,7 +358,7 @@ async function handleSignOut() {
       :closable="false"
       :title="mapDialogError"
     />
-    <el-form @submit.prevent="submitMapDialog">
+    <el-form>
       <el-form-item label="空间名称">
         <el-input
           v-model="mapTitleInput"
@@ -299,13 +366,18 @@ async function handleSignOut() {
           show-word-limit
           placeholder="例如：工作"
           autofocus
-          @keyup.enter="submitMapDialog"
+          @keydown.enter.prevent="submitMapDialog"
         />
       </el-form-item>
     </el-form>
     <template #footer>
       <el-button :disabled="mapActionLoading" @click="mapDialogOpen = false">取消</el-button>
-      <el-button type="primary" :loading="mapActionLoading" @click="submitMapDialog">
+      <el-button
+        type="primary"
+        :disabled="mapActionLoading || creatingMap"
+        :loading="mapDialogMode === 'create' ? creatingMap : mapActionLoading"
+        @click="submitMapDialog"
+      >
         {{ mapDialogMode === 'create' ? '创建' : '保存' }}
       </el-button>
     </template>
@@ -314,27 +386,16 @@ async function handleSignOut() {
   <el-dialog v-model="deleteDialogOpen" title="删除任务空间" width="420px">
     <el-alert v-if="deleteError" class="dialog-alert" type="error" :closable="false" :title="deleteError" />
     <p class="delete-warning">
-      确定删除「{{ deletingMap?.title }}」？其中的全部任务也会一并删除。
+      删除后该任务空间及其全部任务、工作记录将永久删除，无法恢复。
     </p>
-    <el-form @submit.prevent="confirmDeleteMap">
-      <el-form-item label="输入空间名称确认">
-        <el-input
-          v-model="deleteConfirmName"
-          :placeholder="deletingMap?.title"
-          autocomplete="off"
-          @keyup.enter="confirmDeleteMap"
-        />
-      </el-form-item>
-    </el-form>
     <template #footer>
       <el-button :disabled="mapActionLoading" @click="deleteDialogOpen = false">取消</el-button>
       <el-button
         type="danger"
-        :disabled="!canConfirmDelete"
         :loading="mapActionLoading"
         @click="confirmDeleteMap"
       >
-        确认删除
+        删除
       </el-button>
     </template>
   </el-dialog>
@@ -448,6 +509,71 @@ async function handleSignOut() {
 
 .map-message.error {
   color: #b91c1c;
+}
+
+.completed-maps {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #f0f3f7;
+}
+
+.completed-heading {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 6px;
+  border: 0;
+  border-radius: 7px;
+  color: #64748b;
+  background: transparent;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-align: left;
+  cursor: pointer;
+}
+
+.completed-heading:hover {
+  background: #f8fafc;
+}
+
+.completed-heading svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 150ms ease;
+}
+
+.completed-heading svg.open {
+  transform: rotate(180deg);
+}
+
+.completed-count {
+  padding: 1px 5px;
+  border-radius: 999px;
+  color: #94a3b8;
+  background: #f1f5f9;
+  font-size: 9px;
+}
+
+.completed-list {
+  padding-top: 3px;
+}
+
+.completed-empty {
+  margin: 4px 6px 6px;
+  color: #94a3b8;
+  font-size: 11px;
+}
+
+.completed-row .map-dot {
+  color: #15803d;
+  background: #dcfce7;
 }
 
 .map-row {

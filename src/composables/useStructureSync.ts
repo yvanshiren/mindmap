@@ -133,6 +133,7 @@ export function useStructureSync() {
           missingMexIds.length > 0 ? await loadTasksByMexIds(mapId, missingMexIds) : []
         tasks.applyStructureSnapshot(nodes, addedTasks)
         tasks.applyAffectedTasks(result.affectedTasks)
+        maps.applyRootStatus(result.affectedTasks)
         if (result.activeSession === null) {
           session.clearActive()
         }

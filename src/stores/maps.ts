@@ -7,14 +7,31 @@ import {
   renameMap as renameMapRequest,
   updateLayout as updateLayoutRequest,
 } from '@/services/maps'
-import type { TaskMap, TaskMapLayout } from '@/types/domain'
+import type { AffectedTask, TaskMap, TaskMapLayout } from '@/types/domain'
 
 export const useMapsStore = defineStore('maps', {
   state: () => ({
     list: [] as TaskMap[],
     currentId: null as string | null,
     loading: false,
+    creating: false,
   }),
+
+  getters: {
+    activeMaps(state): TaskMap[] {
+      return state.list.filter((map) => map.rootStatus !== 'completed')
+    },
+
+    completedMaps(state): TaskMap[] {
+      return state.list
+        .filter((map) => map.rootStatus === 'completed')
+        .sort(
+          (a, b) =>
+            Date.parse(b.rootCompletedAt ?? b.updatedAt) -
+            Date.parse(a.rootCompletedAt ?? a.updatedAt),
+        )
+    },
+  },
 
   actions: {
     async load() {
@@ -30,7 +47,12 @@ export const useMapsStore = defineStore('maps', {
       }
     },
 
-    async create(title: string): Promise<TaskMap> {
+    async create(title: string): Promise<TaskMap | null> {
+      if (this.creating) {
+        return null
+      }
+
+      this.creating = true
       this.loading = true
 
       try {
@@ -39,6 +61,7 @@ export const useMapsStore = defineStore('maps', {
         this.currentId = map.id
         return map
       } finally {
+        this.creating = false
         this.loading = false
       }
     },
@@ -50,7 +73,13 @@ export const useMapsStore = defineStore('maps', {
         const map = await renameMapRequest(id, title)
         const index = this.list.findIndex((item) => item.id === id)
         if (index >= 0) {
-          this.list[index] = map
+          const existing = this.list[index]
+          this.list[index] = {
+            ...map,
+            rootTaskId: existing.rootTaskId,
+            rootStatus: existing.rootStatus,
+            rootCompletedAt: existing.rootCompletedAt,
+          }
         }
         return map
       } finally {
@@ -99,10 +128,21 @@ export const useMapsStore = defineStore('maps', {
       }
     },
 
+    applyRootStatus(affectedTasks: AffectedTask[]) {
+      for (const affected of affectedTasks) {
+        const map = this.list.find((item) => item.rootTaskId === affected.id)
+        if (map) {
+          map.rootStatus = affected.status
+          map.rootCompletedAt = affected.completedAt
+        }
+      }
+    },
+
     reset() {
       this.list = []
       this.currentId = null
       this.loading = false
+      this.creating = false
     },
   },
 })

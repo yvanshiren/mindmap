@@ -9,6 +9,9 @@ export interface TaskMap {
   title: string
   revision: number
   layout: TaskMapLayout
+  rootTaskId: string | null
+  rootStatus: TaskStatus
+  rootCompletedAt: string | null
   createdAt: string
   updatedAt: string
 }

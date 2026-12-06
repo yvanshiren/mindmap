@@ -10,6 +10,7 @@ import {
   startWorkSession,
   updateSessionNote,
 } from '@/services/workSessions'
+import { useMapsStore } from '@/stores/maps'
 import { useTasksStore } from '@/stores/tasks'
 import type { TaskNode, TaskStatus, WorkSession } from '@/types/domain'
 import { sumSessionMs } from '@/utils/time'
@@ -125,6 +126,7 @@ export const useSessionStore = defineStore('session', {
 
         const tasks = useTasksStore()
         tasks.applyAffectedTasks(result.affectedTasks)
+        useMapsStore().applyRootStatus(result.affectedTasks)
         tasks.updateTask(task.id, { status: 'in_progress', completedAt: null })
         this.activeTask = tasks.taskById(task.id) ?? task
         if (tasks.selectedTask?.id === task.id) {
@@ -155,6 +157,7 @@ export const useSessionStore = defineStore('session', {
         this.serverOffsetMs = serverOffset(result.serverNow)
         const tasks = useTasksStore()
         tasks.applyAffectedTasks(result.affectedTasks)
+        useMapsStore().applyRootStatus(result.affectedTasks)
         if (targetTaskId && tasks.selectedTask?.id === targetTaskId) {
           void this.loadSessions(targetTaskId, tasks.descendantIds(targetTaskId))
         }
@@ -187,6 +190,7 @@ export const useSessionStore = defineStore('session', {
         const result = await setTaskStatus(taskId, status)
         this.serverOffsetMs = serverOffset(result.serverNow)
         tasks.applyAffectedTasks(result.affectedTasks)
+        useMapsStore().applyRootStatus(result.affectedTasks)
         tasks.updateTask(taskId, { status: result.status, completedAt: result.completedAt })
         this.activeSession = result.activeSession
         this.activeTask = result.activeSession
