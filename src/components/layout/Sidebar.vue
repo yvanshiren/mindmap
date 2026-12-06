@@ -4,11 +4,13 @@ import { RouterLink, useRoute, useRouter } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
 import { useMapsStore } from '@/stores/maps'
+import { useSessionStore } from '@/stores/session'
 import { useUiStore } from '@/stores/ui'
 import type { TaskMap } from '@/types/domain'
 
 const auth = useAuthStore()
 const maps = useMapsStore()
+const session = useSessionStore()
 const ui = useUiStore()
 const route = useRoute()
 const router = useRouter()
@@ -134,6 +136,7 @@ async function confirmDeleteMap() {
 
   try {
     await maps.remove(deletingMap.value.id)
+    await session.refreshActive()
     deleteDialogOpen.value = false
   } catch (error) {
     deleteError.value = error instanceof Error ? error.message : '删除任务空间失败'

@@ -16,6 +16,7 @@ import type { TaskNode, TaskStatus, WorkSession } from '@/types/domain'
 let listening = false
 let channel: BroadcastChannel | null = null
 let refreshTimer: ReturnType<typeof setTimeout> | null = null
+let sessionsRequestSeq = 0
 
 function broadcastSessionChanged() {
   channel?.postMessage({ type: 'session-changed' })
@@ -170,16 +171,25 @@ export const useSessionStore = defineStore('session', {
     },
 
     async loadSessions(taskId: string) {
+      const requestSeq = ++sessionsRequestSeq
       this.sessionsTaskId = taskId
       this.sessionsLoading = true
       this.sessions = []
 
       try {
-        this.sessions = await listTaskSessions(taskId)
+        const sessions = await listTaskSessions(taskId)
+        if (requestSeq !== sessionsRequestSeq || this.sessionsTaskId !== taskId) {
+          return
+        }
+        this.sessions = sessions
       } catch (error) {
-        ElMessage.error(errorMessage(error))
+        if (requestSeq === sessionsRequestSeq && this.sessionsTaskId === taskId) {
+          ElMessage.error(errorMessage(error))
+        }
       } finally {
-        this.sessionsLoading = false
+        if (requestSeq === sessionsRequestSeq && this.sessionsTaskId === taskId) {
+          this.sessionsLoading = false
+        }
       }
     },
 
@@ -214,6 +224,7 @@ export const useSessionStore = defineStore('session', {
     },
 
     reset() {
+      sessionsRequestSeq += 1
       this.activeSession = null
       this.activeTask = null
       this.loading = false
