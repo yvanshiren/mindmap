@@ -7,6 +7,7 @@ const syncMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/services/tasks', () => ({
   loadTasks: vi.fn(),
+  loadTasksByMexIds: vi.fn().mockResolvedValue([]),
   syncMapStructure: syncMock,
 }))
 

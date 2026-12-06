@@ -33,6 +33,25 @@ export async function loadTasks(mapId: string): Promise<Task[]> {
   return ((data ?? []) as TaskRow[]).map(toTask)
 }
 
+export async function loadTasksByMexIds(mapId: string, mexIds: string[]): Promise<Task[]> {
+  if (mexIds.length === 0) {
+    return []
+  }
+
+  const { data, error } = await getSupabaseClient()
+    .from('tasks')
+    .select('id,map_id,mex_id,parent_id,title,status,sort_order,completed_at')
+    .eq('map_id', mapId)
+    .in('mex_id', mexIds)
+    .is('deleted_at', null)
+
+  if (error) {
+    throw new Error(`加载新增任务失败：${error.message}`)
+  }
+
+  return ((data ?? []) as TaskRow[]).map(toTask)
+}
+
 export interface SyncStructureResult {
   revision: number
   activeSession: unknown | null

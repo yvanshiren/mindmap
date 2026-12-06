@@ -1,7 +1,7 @@
 import type MindElixir from 'mind-elixir'
 import { ref } from 'vue'
 
-import { syncMapStructure } from '@/services/tasks'
+import { loadTasksByMexIds, syncMapStructure } from '@/services/tasks'
 import { useMapsStore } from '@/stores/maps'
 import { useSessionStore } from '@/stores/session'
 import { useTasksStore } from '@/stores/tasks'
@@ -126,9 +126,14 @@ export function useStructureSync() {
         const knownMexIds = new Set(
           tasks.tree ? flattenTree(tasks.tree).map((node) => node.mexId) : [],
         )
-        if (nodes.some((node) => !knownMexIds.has(node.mexId))) {
-          await tasks.reloadStructure()
+        const missingMexIds = nodes
+          .filter((node) => !knownMexIds.has(node.mexId))
+          .map((node) => node.mexId)
+        if (missingMexIds.length > 0) {
+          const addedTasks = await loadTasksByMexIds(mapId, missingMexIds)
+          tasks.mergeTasks(addedTasks)
         }
+        tasks.updateTaskTitles(nodes)
         if (result.activeSession === null) {
           session.clearActive()
         }

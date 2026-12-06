@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 
 import { loadTasks } from '@/services/tasks'
-import type { SaveStatus, TaskNode } from '@/types/domain'
+import type { SaveStatus, StructureNode, Task, TaskNode } from '@/types/domain'
 import { buildTree } from '@/utils/tree'
 
 function findTask(node: TaskNode, mexId: string): TaskNode | null {
@@ -90,19 +90,53 @@ export const useTasksStore = defineStore('tasks', {
       }
     },
 
-    async reloadStructure() {
-      if (!this.currentMapId) {
+    mergeTasks(tasks: Task[]) {
+      if (!this.tree || tasks.length === 0) {
         return
       }
 
-      try {
-        const rows = await loadTasks(this.currentMapId)
-        this.tree = buildTree(rows)
-        if (this.selectedId && !findTask(this.tree, this.selectedId)) {
-          this.selectedId = null
+      const existingByMexId = new Set<string>()
+      const existingById = new Map<string, TaskNode>()
+      const collectExisting = (node: TaskNode) => {
+        existingByMexId.add(node.mexId)
+        existingById.set(node.id, node)
+        node.children.forEach(collectExisting)
+      }
+      collectExisting(this.tree)
+
+      const added = tasks
+        .filter((task) => !existingByMexId.has(task.mexId))
+        .map((task) => ({ ...task, children: [] as TaskNode[] }))
+      const addedById = new Map(added.map((node) => [node.id, node]))
+      const touchedParents = new Set<TaskNode>()
+
+      for (const node of added) {
+        if (node.parentId === null) {
+          continue
         }
-      } catch (error) {
-        this.error = error instanceof Error ? error.message : '加载任务失败'
+        const parent = existingById.get(node.parentId) ?? addedById.get(node.parentId)
+        if (parent) {
+          parent.children.push(node)
+          touchedParents.add(parent)
+        }
+      }
+
+      touchedParents.forEach((parent) => {
+        parent.children.sort(
+          (a, b) => a.sortOrder - b.sortOrder || a.mexId.localeCompare(b.mexId),
+        )
+      })
+    },
+
+    updateTaskTitles(nodes: StructureNode[]) {
+      if (!this.tree) {
+        return
+      }
+      for (const node of nodes) {
+        const task = findTask(this.tree, node.mexId)
+        if (task) {
+          task.title = node.title
+        }
       }
     },
 

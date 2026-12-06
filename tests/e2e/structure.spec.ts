@@ -72,6 +72,9 @@ test.describe('结构编辑', () => {
 
     const editor = page.locator('#input-box')
     await expect(editor).toBeVisible()
+    await expect(saveStatus).toHaveText('保存中')
+    await expect(saveStatus).toHaveText('已保存', { timeout: 15_000 })
+    await expect(editor).toBeFocused()
     await editor.fill(childTitle)
     await editor.press('Enter')
     await expect(canvas.getByText(childTitle, { exact: true })).toBeVisible()
