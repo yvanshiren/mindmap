@@ -23,12 +23,15 @@ export const useAuthStore = defineStore('auth', {
 
       if (!initPromise) {
         initPromise = this.initialize()
-        initPromise.catch(() => {
-          initPromise = null
-        })
       }
 
-      await initPromise
+      try {
+        await initPromise
+      } catch {
+        this.session = null
+        this.user = null
+        this.initialized = true
+      }
     },
 
     async initialize() {
@@ -41,9 +44,6 @@ export const useAuthStore = defineStore('auth', {
           throw new Error(mapAuthError(error, '无法读取登录状态，请刷新页面重试'))
         }
 
-        this.session = data.session
-        this.user = data.session?.user ?? null
-
         if (!authSubscription) {
           const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
             this.session = session
@@ -52,8 +52,13 @@ export const useAuthStore = defineStore('auth', {
           authSubscription = listener.subscription
         }
 
-        this.initialized = true
+        this.session = data.session
+        this.user = data.session?.user ?? null
+      } catch {
+        this.session = null
+        this.user = null
       } finally {
+        this.initialized = true
         this.loading = false
       }
     },

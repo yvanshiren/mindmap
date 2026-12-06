@@ -75,7 +75,11 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore()
 
   if (!auth.initialized) {
-    await auth.init()
+    try {
+      await auth.init()
+    } catch {
+      return to.name === 'login' ? true : { path: '/login', query: { redirect: to.fullPath } }
+    }
   }
 
   if (to.name === 'login') {
