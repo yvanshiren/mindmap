@@ -21,7 +21,7 @@ test.describe('结构编辑', () => {
   const email = `${TEST_EMAIL_PREFIX}e2e-structure-${Date.now()}@example.com`
   const password = randomBytes(24).toString('base64url')
   const mapTitle = `P3-B ${Date.now()}`
-  const childTitle = `Child ${Date.now()}`
+  const childTitle = '123'
 
   test.beforeAll(async () => {
     const env = loadTestEnv()
@@ -76,10 +76,42 @@ test.describe('结构编辑', () => {
     await expect(saveStatus).toHaveText('已保存', { timeout: 15_000 })
     await expect(editor).toBeFocused()
     await editor.fill(childTitle)
+    const selectedTopic = canvas.locator('.me-tpc.selected').first()
+    const editingStyles = await selectedTopic.evaluate((element) => {
+      const style = getComputedStyle(element)
+      const text = element.querySelector('.text')
+      return {
+        background: style.backgroundColor,
+        borderColor: style.borderTopColor,
+        outlineStyle: style.outlineStyle,
+        textOpacity: text ? getComputedStyle(text).opacity : '1',
+      }
+    })
+    expect(editingStyles.background).toBe('rgba(0, 0, 0, 0)')
+    expect(editingStyles.borderColor).toBe('rgba(0, 0, 0, 0)')
+    expect(editingStyles.outlineStyle).toBe('none')
+    expect(editingStyles.textOpacity).toBe('0')
+    await expect(page.locator('#input-box:visible')).toHaveCount(1)
+    await expect(
+      canvas.locator('.me-parent:has(> .me-tpc.selected) .me-epd:visible'),
+    ).toHaveCount(0)
+    const editorWidth = (await editor.boundingBox())?.width ?? 0
     await editor.press('Enter')
     await expect(canvas.getByText(childTitle, { exact: true })).toBeVisible()
+    const committedWidth = (await selectedTopic.boundingBox())?.width ?? 0
+    expect(Math.abs(committedWidth - editorWidth)).toBeLessThanOrEqual(2)
     await expect(saveStatus).toHaveText('保存中')
     await expect(saveStatus).toHaveText('已保存', { timeout: 15_000 })
+
+    await canvas.locator('.me-tpc').filter({ hasText: mapTitle }).first().click()
+    await page.keyboard.press('F2')
+    const rootEditor = page.locator('#input-box')
+    await expect(rootEditor).toBeVisible()
+    await expect(
+      canvas.locator('.me-parent:has(> .me-tpc.selected) .me-epd:visible'),
+    ).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(rootEditor).toBeHidden()
 
     await page.reload()
     await page.waitForURL('**/workspace')

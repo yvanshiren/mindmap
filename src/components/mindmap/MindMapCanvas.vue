@@ -359,6 +359,17 @@ onBeforeUnmount(() => {
   background-size: 22px 22px;
 }
 
+.mindmap-wrap :deep(.me-nodes:has(#input-box) .me-tpc.selected) {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+.mindmap-wrap :deep(.me-nodes:has(#input-box) .me-parent:has(> .me-tpc.selected) .me-epd) {
+  display: none !important;
+}
+
 .canvas-tools {
   position: absolute;
   top: 14px;
