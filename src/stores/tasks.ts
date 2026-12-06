@@ -39,6 +39,7 @@ export const useTasksStore = defineStore('tasks', {
       this.loading = true
       this.error = null
       this.currentMapId = mapId
+      this.tree = null
       this.selectedId = null
 
       try {
@@ -57,6 +58,14 @@ export const useTasksStore = defineStore('tasks', {
     },
 
     clear() {
+      this.currentMapId = null
+      this.tree = null
+      this.selectedId = null
+      this.loading = false
+      this.error = null
+    },
+
+    reset() {
       this.currentMapId = null
       this.tree = null
       this.selectedId = null

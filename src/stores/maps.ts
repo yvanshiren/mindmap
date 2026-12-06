@@ -74,5 +74,11 @@ export const useMapsStore = defineStore('maps', {
     select(id: string | null) {
       this.currentId = id
     },
+
+    reset() {
+      this.list = []
+      this.currentId = null
+      this.loading = false
+    },
   },
 })
