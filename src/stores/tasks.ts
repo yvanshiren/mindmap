@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 
 import { loadTasks } from '@/services/tasks'
-import type { TaskNode } from '@/types/domain'
+import type { SaveStatus, TaskNode } from '@/types/domain'
 import { buildTree } from '@/utils/tree'
 
 function findTask(node: TaskNode, mexId: string): TaskNode | null {
@@ -26,6 +26,8 @@ export const useTasksStore = defineStore('tasks', {
     selectedId: null as string | null,
     loading: false,
     error: null as string | null,
+    revision: null as number | null,
+    saveStatus: 'idle' as SaveStatus,
   }),
 
   getters: {
@@ -35,10 +37,12 @@ export const useTasksStore = defineStore('tasks', {
   },
 
   actions: {
-    async load(mapId: string) {
+    async load(mapId: string, revision: number) {
       this.loading = true
       this.error = null
       this.currentMapId = mapId
+      this.revision = revision
+      this.saveStatus = 'idle'
       this.tree = null
       this.selectedId = null
 
@@ -57,12 +61,22 @@ export const useTasksStore = defineStore('tasks', {
       this.selectedId = mexId
     },
 
+    setRevision(revision: number) {
+      this.revision = revision
+    },
+
+    setSaveStatus(status: SaveStatus) {
+      this.saveStatus = status
+    },
+
     clear() {
       this.currentMapId = null
       this.tree = null
       this.selectedId = null
       this.loading = false
       this.error = null
+      this.revision = null
+      this.saveStatus = 'idle'
     },
 
     reset() {
@@ -71,6 +85,8 @@ export const useTasksStore = defineStore('tasks', {
       this.selectedId = null
       this.loading = false
       this.error = null
+      this.revision = null
+      this.saveStatus = 'idle'
     },
   },
 })

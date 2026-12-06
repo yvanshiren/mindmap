@@ -1,15 +1,41 @@
 <script setup lang="ts">
-import MindElixir, { type MindElixirData, type NodeObj } from 'mind-elixir'
+import MindElixir, { type MindElixirData, type NodeObj, type Topic } from 'mind-elixir'
 import 'mind-elixir/style.css'
-import { markRaw, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import {
+  markRaw,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
 
+import SaveStatus from '@/components/common/SaveStatus.vue'
+import { useStructureSync } from '@/composables/useStructureSync'
 import { useTasksStore } from '@/stores/tasks'
 import { toMindElixirData } from '@/utils/tree'
 
 const tasks = useTasksStore()
+const {
+  conflictOpen,
+  reloading,
+  attach,
+  baseline,
+  detach,
+  retry,
+  reloadConflict,
+  copyConflictSnapshot,
+  scheduleSync,
+} = useStructureSync()
+
 const host = ref<HTMLDivElement | null>(null)
 const mind = shallowRef<MindElixir | null>(null)
 const renderError = ref('')
+const removeConfirmOpen = ref(false)
+const removeConfirmCount = ref(0)
+const removeConfirmTitles = ref<string[]>([])
+let pendingRemoveResolution: ((confirmed: boolean) => void) | null = null
 
 function handleSelection(nodes: NodeObj[]) {
   const selected = nodes[0]
@@ -18,13 +44,75 @@ function handleSelection(nodes: NodeObj[]) {
   }
 }
 
+function requestRemoveConfirmation(topics: Topic[]): Promise<boolean> {
+  if (topics.length === 0 || topics.some((topic) => !topic.nodeObj.parent)) {
+    return Promise.resolve(false)
+  }
+
+  const selectedIds = new Set(topics.map((topic) => topic.nodeObj.id))
+  const descendantIds = new Set<string>()
+
+  const collect = (node: NodeObj) => {
+    for (const child of node.children ?? []) {
+      if (!selectedIds.has(child.id)) {
+        descendantIds.add(child.id)
+      }
+      collect(child)
+    }
+  }
+  topics.forEach((topic) => collect(topic.nodeObj))
+
+  removeConfirmTitles.value = topics.map((topic) => topic.nodeObj.topic)
+  removeConfirmCount.value = descendantIds.size
+  removeConfirmOpen.value = true
+  pendingRemoveResolution?.(false)
+
+  return new Promise((resolve) => {
+    pendingRemoveResolution = resolve
+  })
+}
+
+function settleRemove(confirmed: boolean) {
+  const resolve = pendingRemoveResolution
+  pendingRemoveResolution = null
+  removeConfirmOpen.value = false
+  resolve?.(confirmed)
+}
+
+function handleKeydown(event: KeyboardEvent) {
+  if (!(event.ctrlKey || event.metaKey)) {
+    return
+  }
+  const key = event.key.toLowerCase()
+  if (key === 'z' || key === 'y') {
+    scheduleSync()
+  }
+}
+
+function handlePointerUp() {
+  scheduleSync()
+}
+
+function handleBeforeUnload(event: BeforeUnloadEvent) {
+  if (tasks.saveStatus === 'error') {
+    event.preventDefault()
+    event.returnValue = ''
+  }
+}
+
 function destroyMind() {
+  settleRemove(false)
+
   const instance = mind.value
   if (!instance) {
     return
   }
 
+  instance.bus.removeListener('operation', scheduleSync)
   instance.bus.removeListener('selectNodes', handleSelection)
+  instance.container.removeEventListener('keydown', handleKeydown)
+  instance.container.removeEventListener('pointerup', handlePointerUp)
+  detach()
   instance.destroy()
   mind.value = null
 }
@@ -40,14 +128,20 @@ async function renderTree(data: MindElixirData) {
         new MindElixir({
           el: host.value,
           direction: MindElixir.SIDE,
-          editable: false,
+          editable: true,
           contextMenu: false,
-          toolBar: false,
-          keypress: false,
-          allowUndo: false,
+          toolBar: true,
+          keypress: true,
+          allowUndo: true,
+          before: {
+            removeNodes: requestRemoveConfirmation,
+          },
         }),
       )
+      instance.bus.addListener('operation', scheduleSync)
       instance.bus.addListener('selectNodes', handleSelection)
+      instance.container.addEventListener('keydown', handleKeydown)
+      instance.container.addEventListener('pointerup', handlePointerUp)
       mind.value = instance
 
       const error = await instance.init(data)
@@ -55,12 +149,16 @@ async function renderTree(data: MindElixirData) {
         throw error
       }
       if (mind.value !== instance) {
-        instance.destroy()
+        return
       }
+      attach(instance)
+      instance.scaleFit()
       return
     }
 
     mind.value.refresh(data)
+    mind.value.scaleFit()
+    baseline()
   } catch (error) {
     renderError.value = error instanceof Error ? error.message : '思维导图渲染失败'
     destroyMind()
@@ -82,12 +180,23 @@ watch(
   { immediate: true, flush: 'post' },
 )
 
-onBeforeUnmount(destroyMind)
+onMounted(() => {
+  window.addEventListener('beforeunload', handleBeforeUnload)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload)
+  destroyMind()
+})
 </script>
 
 <template>
   <div class="mindmap-wrap" data-testid="mindmap-canvas">
     <div ref="host" class="mindmap-host"></div>
+
+    <div v-if="tasks.tree" class="save-status-wrap">
+      <SaveStatus @retry="retry" />
+    </div>
 
     <div v-if="!tasks.tree" class="canvas-overlay">
       <div class="empty-icon" aria-hidden="true">
@@ -107,6 +216,42 @@ onBeforeUnmount(destroyMind)
     <div v-if="renderError" class="canvas-error" role="alert">
       {{ renderError }}
     </div>
+
+    <el-dialog
+      v-model="removeConfirmOpen"
+      title="删除任务"
+      width="420px"
+      :close-on-click-modal="false"
+      @closed="settleRemove(false)"
+    >
+      <p class="confirm-text">
+        确定删除{{ removeConfirmTitles.length === 1 ? '该任务' : '选中的任务' }}「{{
+          removeConfirmTitles.join('、')
+        }}」？
+      </p>
+      <p v-if="removeConfirmCount > 0" class="confirm-warning">
+        该任务及其 {{ removeConfirmCount }} 个子任务将一并移除。
+      </p>
+      <template #footer>
+        <el-button @click="settleRemove(false)">取消</el-button>
+        <el-button type="danger" @click="settleRemove(true)">删除</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog
+      v-model="conflictOpen"
+      title="结构保存冲突"
+      width="460px"
+      :show-close="false"
+      :close-on-click-modal="false"
+      :close-on-press-escape="false"
+    >
+      <p class="confirm-text">云端已被其他设备修改。请刷新以载入最新结构，当前本地改动不会被覆盖。</p>
+      <template #footer>
+        <el-button @click="copyConflictSnapshot">复制本地快照</el-button>
+        <el-button type="primary" :loading="reloading" @click="reloadConflict">刷新</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -128,6 +273,13 @@ onBeforeUnmount(destroyMind)
   background:
     radial-gradient(#dce5ef 1px, transparent 1px), #fbfcfe;
   background-size: 22px 22px;
+}
+
+.save-status-wrap {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 8;
 }
 
 .canvas-overlay {
@@ -217,6 +369,19 @@ onBeforeUnmount(destroyMind)
   color: #b91c1c;
   background: #fef2f2;
   font-size: 12px;
+}
+
+.confirm-text,
+.confirm-warning {
+  margin: 0;
+  color: #475569;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.confirm-warning {
+  margin-top: 10px;
+  color: #b45309;
 }
 
 @keyframes spin {

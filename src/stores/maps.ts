@@ -75,6 +75,13 @@ export const useMapsStore = defineStore('maps', {
       this.currentId = id
     },
 
+    setRevision(id: string, revision: number) {
+      const map = this.list.find((item) => item.id === id)
+      if (map) {
+        map.revision = revision
+      }
+    },
+
     reset() {
       this.list = []
       this.currentId = null

@@ -15,7 +15,7 @@ watch(
   () => maps.currentId,
   async (mapId) => {
     if (mapId) {
-      await tasks.load(mapId)
+      await tasks.load(mapId, currentMap.value?.revision ?? 0)
     } else {
       tasks.clear()
     }
@@ -31,9 +31,9 @@ watch(
         <div>
           <p class="eyebrow">TASK SPACE</p>
           <h1>{{ currentMap?.title ?? '任务空间' }}</h1>
-          <p>只读预览当前任务树，选择节点查看任务详情。</p>
+          <p>编辑任务树，结构变化会自动保存。</p>
         </div>
-        <span v-if="currentMap" class="readonly-badge">只读预览</span>
+        <span v-if="currentMap" class="edit-badge">可编辑</span>
       </header>
 
       <el-alert
@@ -89,7 +89,7 @@ watch(
   font-size: 13px;
 }
 
-.readonly-badge {
+.edit-badge {
   flex: 0 0 auto;
   padding: 5px 9px;
   border: 1px solid #dbeafe;

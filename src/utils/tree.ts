@@ -68,3 +68,36 @@ export function flattenTree(root: TaskNode): StructureNode[] {
   walk(root, null, 0)
   return result
 }
+
+export function toStructure(data: MindElixirData): StructureNode[] {
+  const result: StructureNode[] = []
+
+  const walk = (node: NodeObj, parentMexId: string | null, sortOrder: number) => {
+    const mexId = String(node.id)
+    result.push({
+      mexId,
+      parentMexId,
+      title: (node.topic ?? '').trim(),
+      sortOrder,
+    })
+    ;(node.children ?? []).forEach((child, index) => walk(child, mexId, index))
+  }
+
+  walk(data.nodeData, null, 0)
+  return result.sort((a, b) => a.mexId.localeCompare(b.mexId))
+}
+
+export function hashStructure(nodes: StructureNode[]): string {
+  const stable = [...nodes]
+    .sort((a, b) => a.mexId.localeCompare(b.mexId))
+    .map((node) => [node.mexId, node.parentMexId, node.title, node.sortOrder])
+  const text = JSON.stringify(stable)
+  let hash = 2166136261
+
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}

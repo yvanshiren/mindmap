@@ -1,5 +1,5 @@
 import { getSupabaseClient } from '@/services/supabase'
-import type { Task, TaskStatus } from '@/types/domain'
+import type { StructureNode, Task, TaskStatus } from '@/types/domain'
 import type { Database } from '@/types/db'
 
 type TaskRow = Database['public']['Tables']['tasks']['Row']
@@ -31,4 +31,36 @@ export async function loadTasks(mapId: string): Promise<Task[]> {
   }
 
   return ((data ?? []) as TaskRow[]).map(toTask)
+}
+
+export interface SyncStructureResult {
+  revision: number
+  activeSession: unknown | null
+}
+
+export async function syncMapStructure(
+  mapId: string,
+  baseRevision: number,
+  nodes: StructureNode[],
+): Promise<SyncStructureResult> {
+  const { data, error } = await getSupabaseClient().rpc('sync_map_structure', {
+    p_map_id: mapId,
+    p_base_revision: baseRevision,
+    p_nodes: nodes,
+  })
+
+  if (error) {
+    const syncError = new Error(error.message)
+    syncError.name = error.message.includes('REVISION_CONFLICT')
+      ? 'REVISION_CONFLICT'
+      : 'STRUCTURE_SYNC_ERROR'
+    throw syncError
+  }
+
+  const result = data as unknown as SyncStructureResult | null
+  if (!result || typeof result.revision !== 'number') {
+    throw new Error('结构保存失败：服务端未返回 revision')
+  }
+
+  return result
 }

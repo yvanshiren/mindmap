@@ -4,7 +4,7 @@
 
 ## 状态
 
-P3-A 已完成（任务空间 CRUD、Mind Elixir 只读渲染、任务选择与详情骨架）；下一步 P3-B（结构编辑与同步）。
+P3-B 已完成（可编辑 Mind Elixir、600ms 自动保存、撤销/重做同步、revision 冲突处理）；下一步 P4（工作记录与状态联动）。
 
 ## 环境要求
 
@@ -63,7 +63,7 @@ npm run test
 npm run test:e2e
 ```
 
-E2E 使用 `.env.test.local` 中的 `service_role` 创建并清理隔离测试账号，覆盖认证与任务空间只读流程；缺少
+E2E 使用 `.env.test.local` 中的 `service_role` 创建并清理隔离测试账号，覆盖认证、任务空间与结构编辑持久化；缺少
 `.env.local` 或 `.env.test.local` 时会跳过并报告原因。`service_role` 不会进入前端产物。
 
 数据库集成测试（需要本地 `.env.test.local`，该文件已被 gitignore）：

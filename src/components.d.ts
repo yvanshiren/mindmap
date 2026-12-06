@@ -28,6 +28,7 @@ declare module 'vue' {
     MindMapCanvas: typeof import('./components/mindmap/MindMapCanvas.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    SaveStatus: typeof import('./components/common/SaveStatus.vue')['default']
     Sidebar: typeof import('./components/layout/Sidebar.vue')['default']
     TaskDetail: typeof import('./components/task/TaskDetail.vue')['default']
   }

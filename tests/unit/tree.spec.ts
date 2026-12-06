@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Task } from '@/types/domain'
-import { buildTree, flattenTree, toMindElixirData } from '@/utils/tree'
+import {
+  buildTree,
+  flattenTree,
+  hashStructure,
+  toMindElixirData,
+  toStructure,
+} from '@/utils/tree'
 
 function task(overrides: Partial<Task> & Pick<Task, 'id' | 'mexId' | 'title'>): Task {
   return {
@@ -80,5 +86,28 @@ describe('tree utilities', () => {
       { mexId: 'g-mex', parentMexId: 'a-mex', title: 'Grandchild', sortOrder: 0 },
       { mexId: 'b-mex', parentMexId: 'root-mex', title: 'Child B', sortOrder: 1 },
     ])
+  })
+
+  it('converts Mind Elixir data to a stable structure snapshot', () => {
+    const data = toMindElixirData(buildTree([grandchild, childB, root, childA]))
+
+    expect(toStructure(data)).toEqual([
+      { mexId: 'a-mex', parentMexId: 'root-mex', title: 'Child A', sortOrder: 0 },
+      { mexId: 'b-mex', parentMexId: 'root-mex', title: 'Child B', sortOrder: 1 },
+      { mexId: 'g-mex', parentMexId: 'a-mex', title: 'Grandchild', sortOrder: 0 },
+      { mexId: 'root-mex', parentMexId: null, title: 'Root', sortOrder: 0 },
+    ])
+  })
+
+  it('hashes structure independent of input order and detects content changes', () => {
+    const nodes = [
+      { mexId: 'a-mex', parentMexId: 'root-mex', title: 'Child A', sortOrder: 0 },
+      { mexId: 'root-mex', parentMexId: null, title: 'Root', sortOrder: 0 },
+    ]
+
+    expect(hashStructure(nodes)).toBe(hashStructure([...nodes].reverse()))
+    expect(hashStructure(nodes)).not.toBe(
+      hashStructure([{ ...nodes[0], title: 'Changed' }, nodes[1]]),
+    )
   })
 })
