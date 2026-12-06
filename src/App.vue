@@ -7,12 +7,14 @@ import { useInboxStore } from '@/stores/inbox'
 import { useMapsStore } from '@/stores/maps'
 import { useSessionStore } from '@/stores/session'
 import { useTasksStore } from '@/stores/tasks'
+import { useUiStore } from '@/stores/ui'
 
 const auth = useAuthStore()
 const inbox = useInboxStore()
 const maps = useMapsStore()
 const session = useSessionStore()
 const tasks = useTasksStore()
+const ui = useUiStore()
 
 watch(
   () => auth.session,
@@ -22,6 +24,7 @@ watch(
       inbox.reset()
       session.reset()
       tasks.reset()
+      ui.closeQuickCapture()
     }
   },
 )

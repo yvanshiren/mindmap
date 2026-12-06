@@ -72,6 +72,7 @@ test.describe('收件箱', () => {
     await page.keyboard.press('Control+K')
     const captureInput = page.getByPlaceholder('记录一个想法…')
     await expect(captureInput).toBeVisible()
+    await expect(captureInput).toBeFocused()
     await captureInput.fill(firstContent)
     await captureInput.press('Enter')
     await expect(page.getByText('已收集', { exact: true }).first()).toBeVisible()
@@ -80,6 +81,12 @@ test.describe('收件箱', () => {
     await captureInput.fill(secondContent)
     await captureInput.press('Enter')
     await expect(captureInput).toHaveValue('')
+    await page.keyboard.press('Escape')
+    await expect(captureInput).toBeHidden()
+
+    await page.getByRole('button', { name: '快速收集' }).click()
+    await expect(captureInput).toBeVisible()
+    await expect(captureInput).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(captureInput).toBeHidden()
 

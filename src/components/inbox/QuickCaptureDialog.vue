@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ElMessage } from 'element-plus'
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 import { useInboxStore } from '@/stores/inbox'
 import { useUiStore } from '@/stores/ui'
@@ -11,9 +11,26 @@ const draft = ref('')
 const capturing = ref(false)
 const errorMessage = ref('')
 const inputRef = ref<{ focus: () => void } | null>(null)
+let focusTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearFocusTimer() {
+  if (focusTimer) {
+    clearTimeout(focusTimer)
+    focusTimer = null
+  }
+}
 
 function focusInput() {
-  void nextTick(() => inputRef.value?.focus())
+  void nextTick(() => {
+    if (!ui.quickCaptureOpen) {
+      return
+    }
+    clearFocusTimer()
+    focusTimer = setTimeout(() => {
+      focusTimer = null
+      inputRef.value?.focus()
+    }, 80)
+  })
 }
 
 function close() {
@@ -50,11 +67,15 @@ watch(
       errorMessage.value = ''
       focusInput()
     } else if (!capturing.value) {
+      clearFocusTimer()
       draft.value = ''
       errorMessage.value = ''
     }
   },
+  { immediate: true },
 )
+
+onBeforeUnmount(clearFocusTimer)
 </script>
 
 <template>
@@ -65,6 +86,7 @@ watch(
     data-testid="quick-capture-dialog"
     :close-on-click-modal="!capturing"
     :close-on-press-escape="!capturing"
+    @opened="focusInput"
   >
     <p class="capture-hint">先记下来，稍后在收件箱整理到任务树。</p>
     <el-alert

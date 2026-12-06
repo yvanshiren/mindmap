@@ -34,7 +34,13 @@ const errorMessage = ref('')
 
 const selectedCount = computed(() => props.itemIds.length)
 const canConvert = computed(
-  () => selectedCount.value > 0 && !!selectedMapId.value && !converting.value && !loadingTree.value,
+  () =>
+    selectedCount.value > 0 &&
+    !!selectedMapId.value &&
+    !!parentMexId.value &&
+    treeData.value.length > 0 &&
+    !converting.value &&
+    !loadingTree.value,
 )
 
 function toTreeOption(node: TaskNode, label = node.title): TreeOption {
