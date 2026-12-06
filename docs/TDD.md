@@ -370,6 +370,19 @@ Ctrl/Cmd + K 或侧栏按钮 → QuickCaptureDialog
 
 ---
 
+### 5.8 父子状态推导
+
+- 叶子任务（无活跃子任务）：状态由用户手动设置。
+- 容器任务（有活跃子任务）：状态只读，由子任务推导：
+  1. 所有子任务已完成，且容器自身没有活动工作记录 → 已完成
+  2. 任一子任务进行中，或部分子任务已完成，或任一子任务/容器自身有活动工作记录 → 进行中
+  3. 所有子任务已暂缓 → 已暂缓
+  4. 其他 → 待处理
+- 容器自身允许开始/暂停记录；其活动记录参与推导。
+- 新增子任务会让已完成的容器自动回到进行中；移动/删除子任务重算旧父与新父的祖先链。
+- 服务端在 `set_task_status`、`start_work_session`、`pause_active_session`、`sync_map_structure`、`convert_inbox_items` 后重算受影响状态，并通过 `affectedTasks` 返回。
+- 客户端只原地合并 `affectedTasks`，不整树 reload、不刷新画布。
+
 ## 6. RPC 契约
 
 所有 RPC 都是 `security definer`，函数内先取 `auth.uid()`，为空直接抛 `NOT_AUTHENTICATED`，并 `set search_path = public, pg_temp`。
@@ -565,11 +578,11 @@ function clipSession(session: WorkSession, range: DayRange, now: Date) {
 | 指标 | 口径 |
 |---|---|
 | 今日专注总时长 | 当日所有裁剪片段之和（含活动记录截至查询时刻） |
-| 今日完成任务数 | `completed_at ∈ [start, end)` |
+| 今日完成任务数 | `completed_at ∈ [start, end)`，仅统计叶子任务（无活跃子任务） |
 | 今日有记录任务数 | 当日片段中 distinct `task_id` |
 | 今日新增任务数 | `created_at ∈ [start, end)` |
 | 今日新增收集数 | `inbox_items.created_at ∈ [start, end)` |
-| 各任务投入/排行 | 按 `task_id` 聚合当日片段，降序 |
+| 各任务投入/排行 | 按 `task_id` 聚合当日片段的自身耗时，降序；详情另显示含子任务耗时 |
 | 未完成任务 | `deleted_at is null and status != 'completed'`，跨空间展示并标注空间名 |
 
 - 已删除任务（`deleted_at is not null`）仍参与历史统计，标题后标「已删除」。
