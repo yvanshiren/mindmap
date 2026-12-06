@@ -52,6 +52,18 @@ npx supabase gen types typescript --linked > src/types/db.ts
 
 Supabase CLI 3.5 的 `db push` 默认指向本地数据库，推送到远程必须显式加 `--remote`；非交互环境还需要 `--yes` 确认。`src/types/db.ts` 必须保持 UTF-8 编码。
 
+## Supabase Auth 设置（个人部署）
+
+个人使用建议在创建自己的账号后关闭公开注册，避免陌生人注册消耗免费额度：
+
+1. Supabase Dashboard → Authentication → **Sign In / Providers** → **Email**
+2. 关闭 **Allow new users to sign up**（或同等含义的注册开关）
+3. 保存
+
+关闭后已有账号仍可正常登录。需要新增账号时，可临时开启注册，或在 Authentication → Users 里手动添加。
+RLS 只能隔离数据，不能阻止陌生人创建账号；安全设置不要只依赖「网址没人知道」。
+
+## 开发
 ## 开发
 
 ```bash
