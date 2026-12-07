@@ -804,3 +804,72 @@ describe('derived container status', () => {
     expect(taskByMex(afterTasks, root.mex_id).status).toBe('in_progress')
   })
 })
+describe('pause semantics', () => {
+  it('pauses a leaf into on_hold and restarts as in_progress', async () => {
+    const created = await createMap(clientA, 'Pause Leaf Map')
+    const root = created.rootTask
+    await syncMap(clientA, created.map.id, 0, [
+      { mexId: root.mex_id, parentMexId: null, title: 'Root', sortOrder: 0 },
+      { mexId: 'leaf', parentMexId: root.mex_id, title: 'Leaf', sortOrder: 0 },
+    ])
+
+    const tasks = await fetchTasks(clientA, created.map.id)
+    const leaf = taskByMex(tasks, 'leaf')
+    const rootTask = taskByMex(tasks, root.mex_id)
+
+    await startSession(clientA, leaf.id)
+    let leafNow = taskByMex(await fetchTasks(clientA, created.map.id), 'leaf')
+    expect(leafNow.status).toBe('in_progress')
+
+    const paused = await pauseSessionResult(clientA, leaf.id)
+    expect(paused.session?.ended_at).not.toBeNull()
+    expect(
+      paused.affectedTasks?.some((item) => item.id === leaf.id && item.status === 'on_hold'),
+    ).toBe(true)
+    expect(paused.affectedTasks?.some((item) => item.id === rootTask.id)).toBe(true)
+
+    leafNow = taskByMex(await fetchTasks(clientA, created.map.id), 'leaf')
+    expect(leafNow.status).toBe('on_hold')
+    expect(leafNow.completed_at).toBeNull()
+    expect(await fetchActiveSessions(clientA)).toHaveLength(0)
+
+    await startSession(clientA, leaf.id)
+    leafNow = taskByMex(await fetchTasks(clientA, created.map.id), 'leaf')
+    expect(leafNow.status).toBe('in_progress')
+    expect(leafNow.completed_at).toBeNull()
+
+    await pauseSession(clientA, leaf.id)
+  })
+
+  it('does not force on_hold on a paused container', async () => {
+    const created = await createMap(clientA, 'Pause Container Map')
+    const root = created.rootTask
+    await syncMap(clientA, created.map.id, 0, [
+      { mexId: root.mex_id, parentMexId: null, title: 'Root', sortOrder: 0 },
+      { mexId: 'child-a', parentMexId: root.mex_id, title: 'A', sortOrder: 0 },
+      { mexId: 'child-b', parentMexId: root.mex_id, title: 'B', sortOrder: 1 },
+    ])
+
+    const tasks = await fetchTasks(clientA, created.map.id)
+    const rootTask = taskByMex(tasks, root.mex_id)
+
+    await startSession(clientA, rootTask.id)
+    let rootNow = taskByMex(await fetchTasks(clientA, created.map.id), root.mex_id)
+    expect(rootNow.status).toBe('in_progress')
+
+    const paused = await pauseSessionResult(clientA, rootTask.id)
+    expect(paused.session?.ended_at).not.toBeNull()
+    expect(
+      paused.affectedTasks?.some((item) => item.id === rootTask.id && item.status === 'todo'),
+    ).toBe(true)
+
+    rootNow = taskByMex(await fetchTasks(clientA, created.map.id), root.mex_id)
+    expect(rootNow.status).toBe('todo')
+    expect(rootNow.status).not.toBe('on_hold')
+    expect(rootNow.completed_at).toBeNull()
+
+    const idle = await pauseSessionResult(clientA)
+    expect(idle.session).toBeNull()
+    expect(idle.affectedTasks ?? []).toHaveLength(0)
+  })
+})
