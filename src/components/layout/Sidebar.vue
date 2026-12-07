@@ -36,6 +36,8 @@ const deletingMap = ref<TaskMap | null>(null)
 const deleteError = ref('')
 
 let overlayCloseTimer: ReturnType<typeof setTimeout> | null = null
+let lastPointerX = 0
+let lastPointerY = 0
 
 defineOptions({ name: 'AppSidebar' })
 
@@ -115,6 +117,7 @@ watch(
 
 onMounted(async () => {
   document.addEventListener('pointerdown', handleDocumentPointerDown)
+  document.addEventListener('pointermove', handleDocumentPointerMove)
   document.addEventListener('keydown', handleDocumentKeydown)
   try {
     await maps.load()
@@ -131,6 +134,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', handleDocumentPointerDown)
+  document.removeEventListener('pointermove', handleDocumentPointerMove)
   document.removeEventListener('keydown', handleDocumentKeydown)
   cancelOverlayClose()
 })
@@ -152,8 +156,12 @@ function scheduleOverlayClose() {
   }
   clearOverlayTimer()
   overlayCloseTimer = setTimeout(() => {
+    overlayCloseTimer = null
+    if (isInHoverCorridor(lastPointerX, lastPointerY)) {
+      return
+    }
     overlayOpen.value = false
-  }, 160)
+  }, 280)
 }
 
 function closeOverlay() {
@@ -190,6 +198,26 @@ function handleDocumentPointerDown(event: PointerEvent) {
     return
   }
   closeOverlay()
+}
+
+function isInHoverCorridor(x: number, y: number): boolean {
+  const rail = sidebarEl.value?.querySelector('.rail') as HTMLElement | null
+  if (!rail) return false
+  const rect = rail.getBoundingClientRect()
+  return x >= rect.left && x <= rect.right + 280 && y >= rect.top && y <= rect.bottom
+}
+
+function handleDocumentPointerMove(event: PointerEvent) {
+  lastPointerX = event.clientX
+  lastPointerY = event.clientY
+  if (!ui.sidebarCollapsed || !overlayOpen.value || overlayPinned.value) {
+    return
+  }
+  if (isInHoverCorridor(event.clientX, event.clientY)) {
+    cancelOverlayClose()
+  } else {
+    scheduleOverlayClose()
+  }
 }
 
 function handleDocumentKeydown(event: KeyboardEvent) {

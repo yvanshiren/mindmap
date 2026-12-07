@@ -93,6 +93,16 @@ function fitToWindow() {
   currentScale.value = instance.scaleVal
 }
 
+function handleWheelZoom(event: WheelEvent) {
+  const instance = mind.value
+  if (!instance) return
+  event.preventDefault()
+  event.stopPropagation()
+  const direction = event.deltaY > 0 ? -1 : 1
+  const step = event.ctrlKey || event.metaKey ? instance.scaleSensitivity : 0.08
+  instance.scale(instance.scaleVal + direction * step)
+}
+
 function scheduleResizeFit() {
   if (resizeFitTimer) clearTimeout(resizeFitTimer)
   resizeFitTimer = setTimeout(() => {
@@ -203,6 +213,7 @@ async function renderTree(data: MindElixirData) {
           toolBar: true,
           keypress: true,
           allowUndo: true,
+          handleWheel: handleWheelZoom,
           before: {
             removeNodes: requestRemoveConfirmation,
           },

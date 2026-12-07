@@ -72,9 +72,24 @@ test.describe('工作台壳层', () => {
     await expect(sidebarContent).toBeHidden()
     await page.getByTestId('rail-workspace').hover()
     await expect(sidebarContent).toBeVisible()
+    const railBox = await page.getByTestId('rail-workspace').boundingBox()
+    expect(railBox).not.toBeNull()
+    if (railBox) {
+      const corridorY = railBox.y + railBox.height / 2
+      await page.mouse.move(railBox.x + railBox.width + 260, corridorY)
+      await page.waitForTimeout(500)
+      await expect(sidebarContent).toBeVisible()
+      await page.mouse.move(railBox.x + railBox.width + 300, corridorY)
+      await page.waitForTimeout(500)
+      await expect(sidebarContent).toBeHidden()
+    }
     await page.mouse.click(720, 320)
     await expect(sidebarContent).toBeHidden()
 
+    await page.getByTestId('rail-workspace').click()
+    await expect(sidebarContent).toBeVisible()
+    await page.mouse.click(720, 320)
+    await expect(sidebarContent).toBeHidden()
     await page.getByTestId('rail-workspace').click()
     await expect(sidebarContent).toBeVisible()
     await page.keyboard.press('Escape')
@@ -134,6 +149,12 @@ test.describe('工作台壳层', () => {
     await page.getByTestId('zoom-fit').click()
     await expect(zoomValue).toHaveText(/^\d+%$/)
     await page.waitForTimeout(250)
+    const fitZoom = Number((await zoomValue.textContent())?.replace('%', '') ?? '0')
+    await page.locator('.map-container').hover()
+    await page.mouse.wheel(0, -240)
+    await expect
+      .poll(async () => Number((await zoomValue.textContent())?.replace('%', '') ?? '0'))
+      .toBeGreaterThan(fitZoom)
 
     await page.getByRole('button', { name: mapA, exact: true }).click()
     await expect(page.getByTestId('mindmap-canvas').getByText(mapA, { exact: true })).toBeVisible()
