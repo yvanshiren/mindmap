@@ -40,7 +40,7 @@
 |---|---|---|
 | D1 | 结构编辑 = 整树快照 diff + `revision` 乐观锁 | ADR-0001 |
 | D2 | 任务软删除，历史工作记录保留并计入统计 | ADR-0002 |
-| D3 | 状态联动：开始→进行中；完成/暂缓→结束记录；暂停只结束记录 | PRD §4.5 |
+| D3 | 状态联动：开始→进行中；完成/暂缓→结束记录；暂停→已暂缓 | PRD §4.5 |
 | D4 | 固定统计时区 `user_settings.timezone`，默认 Asia/Shanghai | ADR-0003 |
 | D5 | 统计在前端计算，CSV 按日拆分，共用同一拆分函数 | PRD §4.7 |
 | D6 | `sort_order` 整数 + 移动时重排同级；每空间恰好一个根任务 | PRD §6.2 |
@@ -323,6 +323,7 @@ rpc sync_map_structure(mapId, baseRevision, snapshot)
 
 点击「暂停」
   → rpc pause_active_session(expectedTaskId)
+  → 服务端将叶子任务状态置为已暂缓（容器按子任务推导）
   → 返回 { session }（可能为 null，幂等）
   → sessionStore.clear()
   → 重新拉取该任务累计耗时（或本地追加已结束时长）
@@ -383,6 +384,7 @@ Ctrl/Cmd + K 或侧栏按钮 → QuickCaptureDialog
   4. 其他 → 待处理
 - 容器自身允许开始/暂停记录；其活动记录参与推导。
 - 新增子任务会让已完成的容器自动回到进行中；移动/删除子任务重算旧父与新父的祖先链。
+- 暂停叶子任务后状态为已暂缓；再次开始为进行中。
 - 服务端在 `set_task_status`、`start_work_session`、`pause_active_session`、`sync_map_structure`、`convert_inbox_items` 后重算受影响状态，并通过 `affectedTasks` 返回。
 - 客户端只原地合并 `affectedTasks`，不整树 reload、不刷新画布。
 
@@ -402,7 +404,7 @@ Ctrl/Cmd + K 或侧栏按钮 → QuickCaptureDialog
 | `delete_task_map` | `p_map_id uuid` | `void` | `MAP_NOT_FOUND` |
 | `sync_map_structure` | `p_map_id uuid`、`p_base_revision int`、`p_nodes jsonb` | `{ revision, activeSession }` | `REVISION_CONFLICT`、`ROOT_COUNT`、`PARENT_NOT_FOUND`、`TASK_CYCLE`、`NODE_LIMIT`、`INVALID_NODE` |
 | `start_work_session` | `p_task_id uuid` | `{ session, task, server_now }` | `TASK_NOT_FOUND` |
-| `pause_active_session` | `p_expected_task_id uuid default null` | `{ session, server_now }` | `SESSION_TASK_MISMATCH` |
+| `pause_active_session` | `p_expected_task_id uuid default null` | `{ session, affectedTasks, server_now }` | `SESSION_TASK_MISMATCH` |
 | `set_task_status` | `p_task_id uuid`、`p_status text` | `{ task, activeSession, server_now }` | `INVALID_STATUS`、`TASK_NOT_FOUND` |
 | `update_session_note` | `p_session_id uuid`、`p_note text` | `void` | `SESSION_NOT_FOUND`、`NOTE_TOO_LONG` |
 | `delete_work_session` | `p_session_id uuid` | `void` | `SESSION_NOT_FOUND`、`SESSION_ACTIVE` |

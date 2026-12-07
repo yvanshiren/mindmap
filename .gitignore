@@ -37,3 +37,6 @@ test-results/
 # supabase local state
 supabase/.temp/
 supabase/.branches/
+
+# design hook local config
+.impeccable/
