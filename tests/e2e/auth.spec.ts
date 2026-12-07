@@ -60,7 +60,7 @@ test.describe('认证', () => {
 
     await page.waitForURL('**/workspace')
     await expect(page.getByTestId('sidebar')).toBeVisible()
-    await expect(page.getByTestId('sidebar')).toContainText('MindMap')
+    await expect(page.getByTestId('rail-workspace')).toBeVisible()
     await expect(page.getByTestId('sidebar-user-email')).toHaveText(email)
 
     await page.getByRole('button', { name: '退出登录' }).click()

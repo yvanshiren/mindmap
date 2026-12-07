@@ -44,13 +44,13 @@ const retryable = computed(() => tasks.saveStatus === 'error')
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 6px 10px;
+  padding: 5px 9px;
   border: 1px solid #e2e8f0;
   border-radius: 999px;
   color: #64748b;
   background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 5px 16px rgba(15, 23, 42, 0.07);
-  font-size: 11px;
+  box-shadow: 0 3px 12px rgba(16, 24, 40, 0.06);
+  font-size: 12px;
   font-weight: 600;
   cursor: default;
 }

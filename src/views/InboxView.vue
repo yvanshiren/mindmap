@@ -264,7 +264,10 @@ async function removeItem(item: InboxItem) {
 <style scoped>
 .inbox-page {
   max-width: 980px;
+  height: 100%;
+  overflow: auto;
   margin: 0 auto;
+  padding: 28px clamp(18px, 3.5vw, 40px);
 }
 
 .inbox-heading {

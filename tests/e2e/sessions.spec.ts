@@ -132,7 +132,7 @@ test.describe('工作记录', () => {
     await expect(startPause).toHaveText('开始')
     await startPause.click()
     await expect(startPause).toHaveText('暂停')
-    await expect(page.getByTestId('active-session-banner')).toContainText(childTitle)
+    await expect(page.getByTestId('active-badge')).toHaveText('记录中')
 
     const switched = await loadDatabaseState()
     const child = switched.tasks.find((task) => task.title === childTitle)
@@ -145,7 +145,6 @@ test.describe('工作记录', () => {
     await page.waitForURL('**/workspace')
     canvas = page.getByTestId('mindmap-canvas')
     await expect(canvas.getByText(childTitle, { exact: true })).toBeVisible()
-    await expect(page.getByTestId('active-session-banner')).toContainText(childTitle)
     await canvas.locator('.me-tpc').filter({ hasText: childTitle }).first().click()
     await expect(page.getByTestId('active-badge')).toHaveText('记录中')
     await expect(page.getByTestId('start-pause-button')).toHaveText('暂停')
@@ -153,7 +152,6 @@ test.describe('工作记录', () => {
     await page.getByTestId('task-status-select').click()
     await page.locator('.el-select-dropdown__item').filter({ hasText: '已完成' }).click()
     await expect(page.getByTestId('active-badge')).toHaveCount(0)
-    await expect(page.getByTestId('active-session-banner')).toHaveCount(0)
     await expect(page.getByTestId('start-pause-button')).toHaveText('开始')
 
     const completed = await loadDatabaseState()

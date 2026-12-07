@@ -32,7 +32,10 @@ const placeholder = computed(() => route.meta.placeholder ?? '内容将在后续
 <style scoped>
 .workspace-page {
   max-width: 1120px;
+  height: 100%;
+  overflow: auto;
   margin: 0 auto;
+  padding: 34px clamp(20px, 4vw, 52px);
 }
 
 .page-heading {

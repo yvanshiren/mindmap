@@ -90,7 +90,7 @@ test.describe('收件箱', () => {
     await page.keyboard.press('Escape')
     await expect(captureInput).toBeHidden()
 
-    await page.getByRole('link', { name: '收件箱' }).click()
+    await page.getByRole('button', { name: '收件箱' }).click()
     await page.waitForURL('**/inbox')
     await expect(page.getByTestId('inbox-item')).toHaveCount(2)
 
@@ -127,7 +127,7 @@ test.describe('收件箱', () => {
     await expect(page.getByText('已转化为 3 个任务', { exact: true })).toBeVisible()
     await expect(page.getByTestId('inbox-item')).toHaveCount(0)
 
-    await page.getByRole('button', { name: mapTitle, exact: true }).click()
+    await page.getByTestId('rail-workspace').click()
     await page.waitForURL('**/workspace')
     const canvas = page.getByTestId('mindmap-canvas')
     await expect(canvas.getByText(mapTitle, { exact: true })).toBeVisible()

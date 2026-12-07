@@ -10,6 +10,13 @@ import type {
 } from '@/types/domain'
 import { buildTree } from '@/utils/tree'
 
+interface TaskCacheEntry {
+  tree: TaskNode
+  revision: number
+}
+
+let tasksLoadSeq = 0
+
 function findTask(node: TaskNode, mexId: string): TaskNode | null {
   if (node.mexId === mexId) {
     return node
@@ -49,6 +56,7 @@ export const useTasksStore = defineStore('tasks', {
     error: null as string | null,
     revision: null as number | null,
     saveStatus: 'idle' as SaveStatus,
+    cache: {} as Record<string, TaskCacheEntry>,
   }),
 
   getters: {
@@ -100,22 +108,37 @@ export const useTasksStore = defineStore('tasks', {
 
   actions: {
     async load(mapId: string, revision: number) {
+      const requestSeq = ++tasksLoadSeq
+      const cached = this.cache[mapId]
       this.loading = true
       this.error = null
       this.currentMapId = mapId
       this.revision = revision
       this.saveStatus = 'idle'
-      this.tree = null
+      this.tree = cached?.tree ?? null
       this.selectedId = null
 
       try {
         const tasks = await loadTasks(mapId)
-        this.tree = buildTree(tasks)
+        const tree = buildTree(tasks)
+        if (cached && JSON.stringify(cached.tree) === JSON.stringify(tree)) {
+          this.cache[mapId] = { tree: cached.tree, revision }
+          return
+        }
+        this.cache[mapId] = { tree, revision }
+        if (requestSeq !== tasksLoadSeq || this.currentMapId !== mapId) {
+          return
+        }
+        this.tree = tree
       } catch (error) {
-        this.tree = null
-        this.error = error instanceof Error ? error.message : '加载任务失败'
+        if (requestSeq === tasksLoadSeq && this.currentMapId === mapId) {
+          if (!cached) this.tree = null
+          this.error = error instanceof Error ? error.message : '加载任务失败'
+        }
       } finally {
-        this.loading = false
+        if (requestSeq === tasksLoadSeq && this.currentMapId === mapId) {
+          this.loading = false
+        }
       }
     },
 
@@ -191,6 +214,12 @@ export const useTasksStore = defineStore('tasks', {
       if (this.selectedId && !nodesByMexId.has(this.selectedId)) {
         this.selectedId = null
       }
+      if (this.currentMapId) {
+        this.cache[this.currentMapId] = {
+          tree: this.tree,
+          revision: this.revision ?? this.cache[this.currentMapId]?.revision ?? 0,
+        }
+      }
     },
 
     applyAffectedTasks(affectedTasks: AffectedTask[]) {
@@ -208,6 +237,12 @@ export const useTasksStore = defineStore('tasks', {
 
     setRevision(revision: number) {
       this.revision = revision
+      if (this.currentMapId && this.tree) {
+        this.cache[this.currentMapId] = {
+          tree: this.tree,
+          revision,
+        }
+      }
     },
 
     setSaveStatus(status: SaveStatus) {
@@ -215,6 +250,7 @@ export const useTasksStore = defineStore('tasks', {
     },
 
     clear() {
+      tasksLoadSeq += 1
       this.currentMapId = null
       this.tree = null
       this.selectedId = null
@@ -225,6 +261,7 @@ export const useTasksStore = defineStore('tasks', {
     },
 
     reset() {
+      tasksLoadSeq += 1
       this.currentMapId = null
       this.tree = null
       this.selectedId = null
@@ -232,6 +269,7 @@ export const useTasksStore = defineStore('tasks', {
       this.error = null
       this.revision = null
       this.saveStatus = 'idle'
+      this.cache = {}
     },
   },
 })

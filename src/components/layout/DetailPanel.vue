@@ -3,6 +3,26 @@ import TaskDetail from '@/components/task/TaskDetail.vue'
 import { useUiStore } from '@/stores/ui'
 
 const ui = useUiStore()
+
+function startResize(event: PointerEvent) {
+  if (ui.detailPanelCollapsed) return
+  event.preventDefault()
+  const startX = event.clientX
+  const startWidth = ui.detailWidth
+  const move = (moveEvent: PointerEvent) => {
+    ui.setDetailWidth(startWidth - (moveEvent.clientX - startX))
+  }
+  const stop = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', stop)
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', stop, { once: true })
+}
+
+function nudgeDetail(delta: number) {
+  ui.setDetailWidth(ui.detailWidth + delta)
+}
 </script>
 
 <template>
@@ -24,11 +44,25 @@ const ui = useUiStore()
     </header>
 
     <div class="detail-body"><TaskDetail /></div>
+    <div
+      v-if="!ui.detailPanelCollapsed"
+      class="resize-handle"
+      role="separator"
+      aria-label="调整详情宽度"
+      aria-orientation="vertical"
+      tabindex="0"
+      data-testid="detail-resize-handle"
+      @pointerdown="startResize"
+      @dblclick="ui.resetDetailWidth"
+      @keydown.left.prevent="nudgeDetail(8)"
+      @keydown.right.prevent="nudgeDetail(-8)"
+    ></div>
   </aside>
 </template>
 
 <style scoped>
 .detail-panel {
+  position: relative;
   min-width: 0;
   overflow: hidden;
   border-left: 1px solid #e7ebf0;
@@ -36,6 +70,22 @@ const ui = useUiStore()
   transition:
     width 180ms ease,
     transform 180ms ease;
+}
+
+.resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  z-index: 8;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.resize-handle:hover,
+.resize-handle:focus-visible {
+  background: #c7d6ee;
 }
 
 .detail-header {
@@ -52,8 +102,8 @@ const ui = useUiStore()
 }
 
 .close-button {
-  width: 26px;
-  height: 26px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
   border-radius: 6px;

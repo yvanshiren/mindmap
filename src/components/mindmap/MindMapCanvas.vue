@@ -14,7 +14,6 @@ import {
 
 import SaveStatus from '@/components/common/SaveStatus.vue'
 import { useStructureSync } from '@/composables/useStructureSync'
-import { useSessionStore } from '@/stores/session'
 import { useTasksStore } from '@/stores/tasks'
 import type { TaskMapLayout } from '@/types/domain'
 import { directionToLayout, layoutToDirection } from '@/utils/layout'
@@ -26,7 +25,6 @@ const props = withDefaults(defineProps<{ layout?: TaskMapLayout }>(), {
 const emit = defineEmits<{ 'layout-change': [layout: TaskMapLayout] }>()
 
 const tasks = useTasksStore()
-const session = useSessionStore()
 const {
   conflictOpen,
   reloading,
@@ -43,25 +41,13 @@ const {
 const host = ref<HTMLDivElement | null>(null)
 const mind = shallowRef<MindElixir | null>(null)
 const renderError = ref('')
+const currentScale = ref(1)
 const removeConfirmOpen = ref(false)
 const removeConfirmCount = ref(0)
 const removeConfirmTitles = ref<string[]>([])
 let pendingRemoveResolution: ((confirmed: boolean) => void) | null = null
-
-const layoutOptions: Array<{ value: TaskMapLayout; label: string }> = [
-  { value: 'right', label: '右侧' },
-  { value: 'left', label: '左侧' },
-  { value: 'even', label: '均匀' },
-  { value: 'down', label: '向下' },
-]
-
-const activeTaskTitle = computed(() => {
-  const taskId = session.activeSession?.taskId
-  if (!taskId) {
-    return ''
-  }
-  return tasks.taskById(taskId)?.title ?? session.activeTask?.title ?? '任务'
-})
+let resizeFitTimer: ReturnType<typeof setTimeout> | null = null
+let resizeObserver: ResizeObserver | null = null
 
 function applyLayout(layout: TaskMapLayout) {
   const instance = mind.value
@@ -74,16 +60,45 @@ function applyLayout(layout: TaskMapLayout) {
     instance.direction = direction
     instance.refresh()
     instance.scaleFit()
+    instance.toCenter()
+    currentScale.value = instance.scaleVal
   }
-}
-
-function selectLayout(layout: TaskMapLayout) {
-  applyLayout(layout)
-  emit('layout-change', layout)
 }
 
 function handleDirectionChange(direction: number) {
   emit('layout-change', directionToLayout(direction))
+}
+
+function handleScale(scale: number) {
+  currentScale.value = scale
+}
+
+const zoomPercent = computed(() => `${Math.round(currentScale.value * 100)}%`)
+
+function zoomOut() {
+  const instance = mind.value
+  if (instance) instance.scale(instance.scaleVal - instance.scaleSensitivity)
+}
+
+function zoomIn() {
+  const instance = mind.value
+  if (instance) instance.scale(instance.scaleVal + instance.scaleSensitivity)
+}
+
+function fitToWindow() {
+  const instance = mind.value
+  if (!instance) return
+  instance.scaleFit()
+  instance.toCenter()
+  currentScale.value = instance.scaleVal
+}
+
+function scheduleResizeFit() {
+  if (resizeFitTimer) clearTimeout(resizeFitTimer)
+  resizeFitTimer = setTimeout(() => {
+    resizeFitTimer = null
+    fitToWindow()
+  }, 150)
 }
 
 function handleSelection(nodes: NodeObj[]) {
@@ -164,6 +179,7 @@ function destroyMind() {
   instance.bus.removeListener('operation', scheduleSync)
   instance.bus.removeListener('selectNodes', handleSelection)
   instance.bus.removeListener('changeDirection', handleDirectionChange)
+  instance.bus.removeListener('scale', handleScale)
   instance.container.removeEventListener('keydown', handleKeydown)
   instance.container.removeEventListener('pointerup', handlePointerUp)
   detach()
@@ -206,13 +222,16 @@ async function renderTree(data: MindElixirData) {
         return
       }
       instance.bus.addListener('changeDirection', handleDirectionChange)
+      instance.bus.addListener('scale', handleScale)
       attach(instance)
       instance.scaleFit()
+      currentScale.value = instance.scaleVal
       return
     }
 
     mind.value.refresh(data)
     mind.value.scaleFit()
+    currentScale.value = mind.value.scaleVal
     baseline()
   } catch (error) {
     renderError.value = error instanceof Error ? error.message : '思维导图渲染失败'
@@ -242,10 +261,16 @@ watch(
 
 onMounted(() => {
   window.addEventListener('beforeunload', handleBeforeUnload)
+  if (host.value) {
+    resizeObserver = new ResizeObserver(scheduleResizeFit)
+    resizeObserver.observe(host.value)
+  }
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload)
+  resizeObserver?.disconnect()
+  if (resizeFitTimer) clearTimeout(resizeFitTimer)
   destroyMind()
 })
 </script>
@@ -258,26 +283,15 @@ onBeforeUnmount(() => {
   >
     <div ref="host" class="mindmap-host"></div>
 
-    <div v-if="tasks.tree" class="canvas-tools">
-      <div class="layout-control" data-testid="layout-control" aria-label="布局">
-        <span class="layout-label">布局</span>
-        <button
-          v-for="option in layoutOptions"
-          :key="option.value"
-          class="layout-option"
-          :class="{ active: layout === option.value }"
-          type="button"
-          @click="selectLayout(option.value)"
-        >
-          {{ option.label }}
-        </button>
-      </div>
+    <div v-if="tasks.tree" class="canvas-status">
       <SaveStatus @retry="retry" />
     </div>
 
-    <div v-if="session.activeSession" class="active-session-banner" data-testid="active-session-banner">
-      <span class="active-session-dot"></span>
-      正在记录：{{ activeTaskTitle }}
+    <div v-if="tasks.tree" class="zoom-controls" aria-label="画布缩放">
+      <button type="button" aria-label="缩小" data-testid="zoom-out" @click="zoomOut">−</button>
+      <span data-testid="zoom-value">{{ zoomPercent }}</span>
+      <button type="button" aria-label="放大" data-testid="zoom-in" @click="zoomIn">+</button>
+      <button class="zoom-fit" type="button" data-testid="zoom-fit" @click="fitToWindow">适应</button>
     </div>
 
     <div v-if="!tasks.tree" class="canvas-overlay">
@@ -288,11 +302,6 @@ onBeforeUnmount(() => {
       </div>
       <p>创建或选择一个任务空间</p>
       <small>任务树会显示在这里。</small>
-    </div>
-
-    <div v-else-if="tasks.loading" class="canvas-loading" role="status">
-      <span class="loading-dot"></span>
-      加载任务树…
     </div>
 
     <div v-if="renderError" class="canvas-error" role="alert">
@@ -346,7 +355,7 @@ onBeforeUnmount(() => {
   height: 100%;
   min-height: 480px;
   overflow: hidden;
-  border-radius: 16px;
+  border-radius: 0;
   background: #fff;
 }
 
@@ -370,84 +379,63 @@ onBeforeUnmount(() => {
   display: none !important;
 }
 
-.canvas-tools {
+.canvas-status {
   position: absolute;
   top: 14px;
   right: 14px;
   z-index: 8;
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
-.layout-control {
-  display: inline-flex;
+.zoom-controls {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  z-index: 8;
+  display: flex;
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border: 1px solid #e2e8f0;
-  border-radius: 999px;
+  border: 1px solid var(--line, #e5e7eb);
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 5px 16px rgba(15, 23, 42, 0.07);
+  box-shadow: 0 6px 20px rgba(16, 24, 40, 0.08);
 }
 
-.layout-label {
-  padding: 0 5px;
-  color: #94a3b8;
-  font-size: 9px;
-  font-weight: 700;
-}
-
-.layout-option {
-  padding: 4px 7px;
+.zoom-controls button {
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
-  color: #64748b;
+  border-radius: 7px;
+  color: #4b5563;
   background: transparent;
-  font-size: 10px;
+  font-size: 19px;
   cursor: pointer;
+  transition: background 150ms ease, color 150ms ease;
 }
 
-.layout-option:hover {
+.zoom-controls button:hover,
+.zoom-controls button:focus-visible {
   color: #1d4ed8;
-  background: #eff6ff;
+  background: #eff3f9;
 }
 
-.layout-option.active {
-  color: #fff;
-  background: #2563eb;
-  font-weight: 650;
-}
-
-.active-session-banner {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-  z-index: 8;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: calc(100% - 150px);
-  padding: 7px 11px;
-  overflow: hidden;
-  border: 1px solid #bbf7d0;
-  border-radius: 999px;
-  color: #166534;
-  background: rgba(240, 253, 244, 0.96);
-  box-shadow: 0 5px 16px rgba(21, 128, 61, 0.08);
+.zoom-controls span {
+  min-width: 48px;
+  color: #6b7280;
   font-size: 11px;
-  font-weight: 650;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
-.active-session-dot {
-  width: 7px;
-  height: 7px;
-  flex: 0 0 7px;
-  border-radius: 50%;
-  background: #22c55e;
-  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.14);
+.zoom-controls .zoom-fit {
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+.mindmap-wrap :deep(.mind-elixir-toolbar.rb) {
+  right: 14px;
+  bottom: 70px;
 }
 
 .canvas-overlay {
@@ -500,32 +488,6 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
-.canvas-loading {
-  position: absolute;
-  left: 50%;
-  bottom: 20px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  border: 1px solid #e2e8f0;
-  border-radius: 999px;
-  color: #475569;
-  background: rgba(255, 255, 255, 0.94);
-  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.1);
-  font-size: 12px;
-  transform: translateX(-50%);
-}
-
-.loading-dot {
-  width: 10px;
-  height: 10px;
-  border: 2px solid #bfdbfe;
-  border-top-color: #2563eb;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-
 .canvas-error {
   position: absolute;
   right: 16px;
@@ -552,9 +514,4 @@ onBeforeUnmount(() => {
   color: #b45309;
 }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 </style>

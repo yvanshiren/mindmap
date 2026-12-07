@@ -79,8 +79,7 @@ test.describe('地图布局', () => {
     await expect(canvas.getByText(mapTitle, { exact: true })).toBeVisible()
     await expect(canvas).toHaveAttribute('data-direction', 'right')
 
-    const layoutControl = page.getByTestId('layout-control')
-    await layoutControl.getByRole('button', { name: '左侧' }).click()
+    await canvas.locator('#tbltl').click()
     await expect(canvas).toHaveAttribute('data-direction', 'left')
     await expect.poll(readLayout).toBe('left')
 
@@ -90,7 +89,7 @@ test.describe('地图布局', () => {
     await expect(canvas.getByText(mapTitle, { exact: true })).toBeVisible()
     await expect(canvas).toHaveAttribute('data-direction', 'left')
 
-    await page.getByTestId('layout-control').getByRole('button', { name: '右侧' }).click()
+    await canvas.locator('#tbltr').click()
     await expect(canvas).toHaveAttribute('data-direction', 'right')
     await expect.poll(readLayout).toBe('right')
 
