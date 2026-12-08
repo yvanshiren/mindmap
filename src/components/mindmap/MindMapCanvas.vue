@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import MindElixir, { type MindElixirData, type NodeObj, type Topic } from 'mind-elixir'
+import MindElixir, { THEME, type MindElixirData, type NodeObj, type Topic } from 'mind-elixir'
 import 'mind-elixir/style.css'
 import {
   computed,
@@ -297,6 +297,7 @@ async function renderTree(data: MindElixirData) {
           toolBar: true,
           keypress: true,
           allowUndo: true,
+          theme: { ...THEME, palette: ['#C7CBD1'] },
           handleWheel: handleWheelZoom,
           before: {
             removeNodes: requestRemoveConfirmation,
@@ -474,6 +475,33 @@ onBeforeUnmount(() => {
   background:
     radial-gradient(#dce5ef 1px, transparent 1px), #fbfcfe;
   background-size: 22px 22px;
+}
+
+/* Non-root nodes: one capsule shape at every depth. Root keeps Mind Elixir defaults. */
+.mindmap-wrap :deep(.me-parent .me-tpc) {
+  padding: 8px 18px !important;
+  border: 1px solid #e5e7eb !important;
+  border-radius: 999px !important;
+  color: #1f2329 !important;
+  background: #fff !important;
+  font-size: 14px !important;
+}
+
+/* All connectors share one neutral grey, regardless of branch depth. */
+.mindmap-wrap :deep(.lines path),
+.mindmap-wrap :deep(.subLines path) {
+  stroke: #c7cbd1;
+}
+
+/* The inline editor copies node styles; keep non-root editing box the same capsule. */
+.mindmap-wrap :deep(.me-nodes:has(.me-parent .me-tpc.selected) #input-box) {
+  padding: 8px 18px !important;
+  border: 1px solid #e5e7eb !important;
+  border-radius: 999px !important;
+  color: #1f2329 !important;
+  background: #fff !important;
+  font-size: 14px !important;
+  outline: none !important;
 }
 
 .mindmap-wrap :deep(.me-nodes:has(#input-box) .me-tpc.selected) {
