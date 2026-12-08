@@ -6,6 +6,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { expect, test } from 'playwright/test'
 
 import { loadTestEnv, TEST_EMAIL_PREFIX } from '../../scripts/test-guard'
+import { deleteTestUserWithRetry } from './helpers'
 
 const requiredEnvFiles = ['.env.local', '.env.test.local']
 const missingEnvFiles = requiredEnvFiles.filter((file) => !existsSync(resolve(process.cwd(), file)))
@@ -46,9 +47,7 @@ test.describe('地图布局', () => {
     if (!admin || !userId) {
       return
     }
-
-    const { error } = await admin.auth.admin.deleteUser(userId)
-    expect(error).toBeNull()
+    await deleteTestUserWithRetry(admin, userId)
   })
 
   async function readLayout(): Promise<string | undefined> {

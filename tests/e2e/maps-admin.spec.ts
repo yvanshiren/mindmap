@@ -6,6 +6,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { expect, test } from 'playwright/test'
 
 import { loadTestEnv, TEST_EMAIL_PREFIX } from '../../scripts/test-guard'
+import { deleteTestUserWithRetry, selectTaskStatus } from './helpers'
 
 const requiredEnvFiles = ['.env.local', '.env.test.local']
 const missingEnvFiles = requiredEnvFiles.filter((file) => !existsSync(resolve(process.cwd(), file)))
@@ -47,9 +48,7 @@ test.describe('空间管理', () => {
     if (!admin || !userId) {
       return
     }
-
-    const { error } = await admin.auth.admin.deleteUser(userId)
-    expect(error).toBeNull()
+    await deleteTestUserWithRetry(admin, userId)
   })
 
   test('双击 Enter 只创建一次、完成后分组并可无输入删除', async ({ page }) => {
@@ -71,13 +70,7 @@ test.describe('空间管理', () => {
 
     await canvas.locator('.me-tpc').filter({ hasText: mapTitle }).first().click()
     await expect(page.getByTestId('task-detail-title')).toHaveText(mapTitle)
-    const statusSelect = page.getByTestId('task-status-select')
-    await expect(statusSelect).toBeEnabled()
-    await statusSelect.click()
-    await page
-      .locator('.el-popper:visible')
-      .getByRole('option', { name: '已完成', exact: true })
-      .click()
+    await selectTaskStatus(page, '已完成')
 
     await expect(page.getByTestId('completed-maps-count')).toHaveText('1')
     await page.getByTestId('completed-maps-toggle').click()

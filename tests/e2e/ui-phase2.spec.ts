@@ -6,6 +6,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { expect, test } from 'playwright/test'
 
 import { loadTestEnv, TEST_EMAIL_PREFIX } from '../../scripts/test-guard'
+import { deleteTestUserWithRetry, selectTaskStatus } from './helpers'
 
 const requiredEnvFiles = ['.env.local', '.env.test.local']
 const missingEnvFiles = requiredEnvFiles.filter((file) => !existsSync(resolve(process.cwd(), file)))
@@ -41,8 +42,7 @@ test.describe('Phase 2 UI', () => {
 
   test.afterAll(async () => {
     if (!admin || !userId) return
-    const { error } = await admin.auth.admin.deleteUser(userId)
-    expect(error).toBeNull()
+    await deleteTestUserWithRetry(admin, userId)
   })
 
   test('状态色环、暂停语义、两行详情和双击光标', async ({ page }) => {
@@ -58,11 +58,16 @@ test.describe('Phase 2 UI', () => {
 
     const canvas = page.getByTestId('mindmap-canvas')
     const topic = canvas.locator('.me-tpc[data-nodeid]').first()
+    const expectRing = async (rgb: string) => {
+      await expect
+        .poll(async () => topic.evaluate((element) => getComputedStyle(element).boxShadow), {
+          timeout: 3_000,
+        })
+        .toContain(rgb)
+    }
     await expect(canvas.getByText(longTitle, { exact: true })).toBeVisible()
     await expect(topic).toHaveAttribute('data-status', 'todo')
-    expect(await topic.evaluate((element) => getComputedStyle(element).boxShadow)).toContain(
-      '140, 143, 150',
-    )
+    await expectRing('rgb(140, 143, 150)')
 
     await topic.click()
     const detailTitle = page.getByTestId('task-detail-title')
@@ -90,17 +95,13 @@ test.describe('Phase 2 UI', () => {
     await expect(startPause).toHaveText('暂停')
     await expect(statusSelect).toContainText('进行中')
     await expect(topic).toHaveAttribute('data-status', 'in_progress')
-    expect(await topic.evaluate((element) => getComputedStyle(element).boxShadow)).toContain(
-      '45, 127, 249',
-    )
+    await expectRing('rgb(45, 127, 249)')
 
     await startPause.click()
     await expect(startPause).toHaveText('开始')
     await expect(statusSelect).toContainText('已暂缓')
     await expect(topic).toHaveAttribute('data-status', 'on_hold')
-    expect(await topic.evaluate((element) => getComputedStyle(element).boxShadow)).toContain(
-      '224, 161, 0',
-    )
+    await expectRing('rgb(224, 161, 0)')
 
     await startPause.click()
     await expect(startPause).toHaveText('暂停')
@@ -108,6 +109,10 @@ test.describe('Phase 2 UI', () => {
     await expect(topic).toHaveAttribute('data-status', 'in_progress')
     await startPause.click()
     await expect(startPause).toHaveText('开始')
+
+    await selectTaskStatus(page, '已完成')
+    await expect(topic).toHaveAttribute('data-status', 'completed')
+    await expectRing('rgb(34, 160, 107)')
 
     const topicBox = await topic.boundingBox()
     expect(topicBox).not.toBeNull()

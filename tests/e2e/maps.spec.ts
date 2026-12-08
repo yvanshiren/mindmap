@@ -6,6 +6,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { expect, test } from 'playwright/test'
 
 import { loadTestEnv, TEST_EMAIL_PREFIX } from '../../scripts/test-guard'
+import { deleteTestUserWithRetry } from './helpers'
 
 const requiredEnvFiles = ['.env.local', '.env.test.local']
 const missingEnvFiles = requiredEnvFiles.filter((file) => !existsSync(resolve(process.cwd(), file)))
@@ -46,9 +47,7 @@ test.describe('任务空间', () => {
     if (!admin || !userId) {
       return
     }
-
-    const { error } = await admin.auth.admin.deleteUser(userId)
-    expect(error).toBeNull()
+    await deleteTestUserWithRetry(admin, userId)
   })
 
   test('新建地图、渲染根节点、选中详情并在刷新后恢复', async ({ page }) => {

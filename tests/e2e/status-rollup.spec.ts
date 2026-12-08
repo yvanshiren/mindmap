@@ -6,6 +6,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { expect, test } from 'playwright/test'
 
 import { loadTestEnv, TEST_EMAIL_PREFIX } from '../../scripts/test-guard'
+import { deleteTestUserWithRetry, selectTaskStatus } from './helpers'
 
 const requiredEnvFiles = ['.env.local', '.env.test.local']
 const missingEnvFiles = requiredEnvFiles.filter((file) => !existsSync(resolve(process.cwd(), file)))
@@ -50,9 +51,7 @@ test.describe('父子状态滚动', () => {
     if (!admin || !userId) {
       return
     }
-
-    const { error } = await admin.auth.admin.deleteUser(userId)
-    expect(error).toBeNull()
+    await deleteTestUserWithRetry(admin, userId)
   })
 
   test('容器状态、进度与子树耗时随子任务变化', async ({ page }) => {
@@ -86,14 +85,7 @@ test.describe('父子状态滚动', () => {
     const completeLeaf = async (title: string) => {
       await canvas.locator('.me-tpc').filter({ hasText: title }).first().click()
       await expect(page.getByTestId('task-detail-title')).toHaveText(title)
-      const statusSelect = page.getByTestId('task-status-select')
-      await expect(statusSelect).toBeEnabled()
-      await statusSelect.click()
-      await page
-        .locator('.el-popper:visible')
-        .getByRole('option', { name: '已完成', exact: true })
-        .click()
-      await expect(statusSelect).toContainText('已完成')
+      await selectTaskStatus(page, '已完成')
     }
 
     const selectRoot = async () => {

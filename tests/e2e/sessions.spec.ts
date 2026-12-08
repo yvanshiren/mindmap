@@ -6,6 +6,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { expect, test } from 'playwright/test'
 
 import { loadTestEnv, TEST_EMAIL_PREFIX } from '../../scripts/test-guard'
+import { deleteTestUserWithRetry, selectTaskStatus } from './helpers'
 
 const requiredEnvFiles = ['.env.local', '.env.test.local']
 const missingEnvFiles = requiredEnvFiles.filter((file) => !existsSync(resolve(process.cwd(), file)))
@@ -47,9 +48,7 @@ test.describe('工作记录', () => {
     if (!admin || !userId) {
       return
     }
-
-    const { error } = await admin.auth.admin.deleteUser(userId)
-    expect(error).toBeNull()
+    await deleteTestUserWithRetry(admin, userId)
   })
 
   async function loadDatabaseState() {
@@ -149,8 +148,7 @@ test.describe('工作记录', () => {
     await expect(page.getByTestId('active-badge')).toHaveText('记录中')
     await expect(page.getByTestId('start-pause-button')).toHaveText('暂停')
 
-    await page.getByTestId('task-status-select').click()
-    await page.locator('.el-select-dropdown__item').filter({ hasText: '已完成' }).click()
+    await selectTaskStatus(page, '已完成')
     await expect(page.getByTestId('active-badge')).toHaveCount(0)
     await expect(page.getByTestId('start-pause-button')).toHaveText('开始')
 
