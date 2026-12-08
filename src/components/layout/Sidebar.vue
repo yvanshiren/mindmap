@@ -182,7 +182,9 @@ function showOverlay(section: SidebarSection, pinned: boolean) {
 }
 
 function handleRailEnter(section: SidebarSection) {
-  showOverlay(section, false)
+  if (ui.sidebarCollapsed) {
+    showOverlay(section, false)
+  }
 }
 
 function handleRailLeave() {

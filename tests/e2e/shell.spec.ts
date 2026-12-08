@@ -68,6 +68,10 @@ test.describe('工作台壳层', () => {
     await expect(page.getByTestId('layout-control')).toHaveCount(0)
 
     const sidebarContent = page.getByTestId('sidebar-content')
+    await page.getByTestId('rail-inbox').hover()
+    await expect(sidebarContent.getByRole('heading', { name: '工作空间' })).toBeVisible()
+    await expect(sidebarContent.getByRole('heading', { name: '收件箱' })).toHaveCount(0)
+
     await page.getByTestId('toggle-content-panel').click()
     await expect(sidebarContent).toBeHidden()
     await page.getByTestId('rail-workspace').hover()
