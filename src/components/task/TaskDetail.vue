@@ -35,7 +35,7 @@ const statusLabels: Record<TaskStatus, string> = {
   todo: '待办',
   in_progress: '进行中',
   completed: '已完成',
-  on_hold: '暂缓',
+  on_hold: '已暂缓',
 }
 
 const statusType = computed<'info' | 'warning' | 'success' | 'danger'>(() => {
@@ -66,7 +66,7 @@ const statusType = computed<'info' | 'warning' | 'success' | 'danger'>(() => {
   <div v-else class="task-detail">
     <p class="eyebrow">TASK DETAIL</p>
     <div class="title-row">
-      <h2 data-testid="task-detail-title">{{ task.title }}</h2>
+      <h2 data-testid="task-detail-title" :title="task.title">{{ task.title }}</h2>
       <ActiveBadge :task-id="task.id" />
     </div>
 
@@ -183,11 +183,16 @@ const statusType = computed<'info' | 'warning' | 'success' | 'danger'>(() => {
   min-width: 0;
   margin: 0;
   color: #0f172a;
-  font-size: 21px;
+  height: 44px;
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 14px;
   font-weight: 700;
-  line-height: 1.35;
-  letter-spacing: -0.025em;
+  line-height: 22px;
+  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .detail-row {

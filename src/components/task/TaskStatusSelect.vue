@@ -9,7 +9,7 @@ const options: Array<{ value: TaskStatus; label: string }> = [
   { value: 'todo', label: '待办' },
   { value: 'in_progress', label: '进行中' },
   { value: 'completed', label: '已完成' },
-  { value: 'on_hold', label: '暂缓' },
+  { value: 'on_hold', label: '已暂缓' },
 ]
 
 function handleChange(value: TaskStatus) {

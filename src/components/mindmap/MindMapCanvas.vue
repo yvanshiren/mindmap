@@ -48,6 +48,12 @@ const removeConfirmTitles = ref<string[]>([])
 let pendingRemoveResolution: ((confirmed: boolean) => void) | null = null
 let resizeFitTimer: ReturnType<typeof setTimeout> | null = null
 let resizeObserver: ResizeObserver | null = null
+let lastEditPointer: {
+  x: number
+  y: number
+  isTopic: boolean
+  topic: HTMLElement | null
+} | null = null
 
 function applyLayout(layout: TaskMapLayout) {
   const instance = mind.value
@@ -71,6 +77,82 @@ function handleDirectionChange(direction: number) {
 
 function handleScale(scale: number) {
   currentScale.value = scale
+}
+
+function syncStatusAttributes() {
+  if (!host.value || !tasks.tree) return
+  const statusByMexId = new Map<string, string>()
+  const walk = (node: typeof tasks.tree) => {
+    if (!node) return
+    statusByMexId.set(node.mexId, node.status)
+    node.children.forEach(walk)
+  }
+  walk(tasks.tree)
+
+  host.value.querySelectorAll<HTMLElement>('.me-tpc[data-nodeid]').forEach((topic) => {
+    const nodeId = topic.dataset.nodeid ?? ''
+    const mexId = nodeId.startsWith('me') ? nodeId.slice(2) : nodeId
+    const status = statusByMexId.get(mexId)
+    if (status) {
+      topic.dataset.status = status
+    }
+  })
+}
+
+function placeCaretFromPoint(editor: HTMLElement, x: number, y: number, attempt = 0) {
+  editor.focus()
+  const caretDocument = document as Document & {
+    caretRangeFromPoint?: (x: number, y: number) => Range | null
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
+  }
+
+  let range: Range | null = null
+  if (caretDocument.caretRangeFromPoint) {
+    range = caretDocument.caretRangeFromPoint(x, y)
+  } else if (caretDocument.caretPositionFromPoint) {
+    const position = caretDocument.caretPositionFromPoint(x, y)
+    if (position) {
+      range = document.createRange()
+      range.setStart(position.offsetNode, position.offset)
+      range.collapse(true)
+    }
+  }
+
+  if (!range || !editor.contains(range.startContainer)) {
+    if (attempt < 12) {
+      window.setTimeout(() => placeCaretFromPoint(editor, x, y, attempt + 1), 16)
+    }
+    return
+  }
+
+  range.collapse(true)
+  const selection = window.getSelection()
+  selection?.removeAllRanges()
+  selection?.addRange(range)
+}
+
+function handleEditPointerDown(event: PointerEvent) {
+  const target = event.target as HTMLElement
+  const topic = target.closest('.me-tpc') as HTMLElement | null
+  lastEditPointer = {
+    x: event.clientX,
+    y: event.clientY,
+    isTopic: !!topic && !target.closest('#input-box'),
+    topic,
+  }
+}
+
+function handleDoubleClickEdit() {
+  if (!lastEditPointer?.isTopic) return
+  const { x, y, topic } = lastEditPointer
+  window.setTimeout(() => {
+    let editor = host.value?.querySelector<HTMLElement>('#input-box')
+    if (!editor && topic?.isConnected) {
+      mind.value?.beginEdit(topic as Topic)
+      editor = host.value?.querySelector<HTMLElement>('#input-box') ?? null
+    }
+    if (editor) placeCaretFromPoint(editor, x, y)
+  }, 0)
 }
 
 const zoomPercent = computed(() => `${Math.round(currentScale.value * 100)}%`)
@@ -190,6 +272,8 @@ function destroyMind() {
   instance.bus.removeListener('selectNodes', handleSelection)
   instance.bus.removeListener('changeDirection', handleDirectionChange)
   instance.bus.removeListener('scale', handleScale)
+  instance.container.removeEventListener('pointerdown', handleEditPointerDown, true)
+  instance.container.removeEventListener('dblclick', handleDoubleClickEdit, true)
   instance.container.removeEventListener('keydown', handleKeydown)
   instance.container.removeEventListener('pointerup', handlePointerUp)
   detach()
@@ -234,15 +318,19 @@ async function renderTree(data: MindElixirData) {
       }
       instance.bus.addListener('changeDirection', handleDirectionChange)
       instance.bus.addListener('scale', handleScale)
+      instance.container.addEventListener('pointerdown', handleEditPointerDown, true)
+      instance.container.addEventListener('dblclick', handleDoubleClickEdit, true)
       attach(instance)
       instance.scaleFit()
       currentScale.value = instance.scaleVal
+      syncStatusAttributes()
       return
     }
 
     mind.value.refresh(data)
     mind.value.scaleFit()
     currentScale.value = mind.value.scaleVal
+    syncStatusAttributes()
     baseline()
   } catch (error) {
     renderError.value = error instanceof Error ? error.message : '思维导图渲染失败'
@@ -268,6 +356,15 @@ watch(
 watch(
   () => props.layout,
   (layout) => applyLayout(layout),
+)
+
+watch(
+  () => tasks.tree,
+  async () => {
+    await nextTick()
+    syncStatusAttributes()
+  },
+  { deep: true, flush: 'post' },
 )
 
 onMounted(() => {
@@ -388,6 +485,30 @@ onBeforeUnmount(() => {
 
 .mindmap-wrap :deep(.me-nodes:has(#input-box) .me-parent:has(> .me-tpc.selected) .me-epd) {
   display: none !important;
+}
+
+.mindmap-wrap :deep(.me-tpc[data-status='todo']) {
+  --status-color: var(--status-todo, #8c8f96);
+}
+
+.mindmap-wrap :deep(.me-tpc[data-status='in_progress']) {
+  --status-color: var(--status-doing, #2d7ff9);
+}
+
+.mindmap-wrap :deep(.me-tpc[data-status='completed']) {
+  --status-color: var(--status-done, #22a06b);
+}
+
+.mindmap-wrap :deep(.me-tpc[data-status='on_hold']) {
+  --status-color: var(--status-hold, #e0a100);
+}
+
+.mindmap-wrap :deep(.me-tpc[data-status]) {
+  box-shadow:
+    inset 0 0 0 2px var(--status-color),
+    inset 0 0 18px color-mix(in srgb, var(--status-color) 24%, transparent),
+    0 1px 2px rgba(16, 24, 40, 0.04);
+  transition: box-shadow 180ms ease;
 }
 
 .canvas-status {

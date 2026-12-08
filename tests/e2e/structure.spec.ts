@@ -84,12 +84,14 @@ test.describe('结构编辑', () => {
         background: style.backgroundColor,
         borderColor: style.borderTopColor,
         outlineStyle: style.outlineStyle,
+        boxShadow: style.boxShadow,
         textOpacity: text ? getComputedStyle(text).opacity : '1',
       }
     })
     expect(editingStyles.background).toBe('rgba(0, 0, 0, 0)')
     expect(editingStyles.borderColor).toBe('rgba(0, 0, 0, 0)')
     expect(editingStyles.outlineStyle).toBe('none')
+    expect(editingStyles.boxShadow).toBe('none')
     expect(editingStyles.textOpacity).toBe('0')
     await expect(page.locator('#input-box:visible')).toHaveCount(1)
     await expect(

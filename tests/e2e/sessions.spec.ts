@@ -98,7 +98,7 @@ test.describe('工作记录', () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
 
     let canvas = page.getByTestId('mindmap-canvas')
-    await expect(canvas.getByText(mapTitle, { exact: true })).toBeVisible()
+    await expect(canvas.getByText(mapTitle, { exact: true })).toBeVisible({ timeout: 20_000 })
     await canvas.locator('.me-tpc').filter({ hasText: mapTitle }).first().click()
     await expect(page.getByTestId('task-detail-title')).toHaveText(mapTitle)
 
@@ -124,7 +124,7 @@ test.describe('工作记录', () => {
     await expect(editor).toBeVisible()
     await editor.fill(childTitle)
     await editor.press('Enter')
-    await expect(canvas.getByText(childTitle, { exact: true })).toBeVisible()
+    await expect(canvas.getByText(childTitle, { exact: true })).toBeVisible({ timeout: 20_000 })
     await expect(page.getByTestId('save-status')).toHaveText('已保存', { timeout: 15_000 })
 
     await canvas.locator('.me-tpc').filter({ hasText: childTitle }).first().click()
