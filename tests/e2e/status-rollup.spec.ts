@@ -67,6 +67,19 @@ test.describe('父子状态滚动', () => {
 
     const canvas = page.getByTestId('mindmap-canvas')
     const saveStatus = page.getByTestId('save-status')
+    // The detail panel is an overlay now, so child nodes can be partially
+    // covered. Click the visible left edge rather than the covered center.
+    const clickTopicEdge = async (title: string) => {
+      const topic = page
+        .getByTestId('mindmap-canvas')
+        .locator('.me-tpc')
+        .filter({ hasText: title })
+        .first()
+      const box = await topic.boundingBox()
+      await topic.click({
+        position: { x: 10, y: Math.max(1, Math.round((box?.height ?? 34) / 2)) },
+      })
+    }
     await expect(canvas.getByText(rootTitle, { exact: true })).toBeVisible()
 
     const createChild = async (childTitle: string) => {
@@ -83,7 +96,7 @@ test.describe('父子状态滚动', () => {
     }
 
     const completeLeaf = async (title: string) => {
-      await canvas.locator('.me-tpc').filter({ hasText: title }).first().click()
+      await clickTopicEdge(title)
       await expect(page.getByTestId('task-detail-title')).toHaveText(title)
       await selectTaskStatus(page, '已完成')
     }
@@ -111,7 +124,7 @@ test.describe('父子状态滚动', () => {
     await expect(page.getByTestId('container-status')).toHaveText('进行中')
     await expect(page.getByTestId('child-progress')).toHaveText('2/3')
 
-    await canvas.locator('.me-tpc').filter({ hasText: child1Title }).first().click()
+    await clickTopicEdge(child1Title)
     await expect(page.getByTestId('task-detail-title')).toHaveText(child1Title)
     const startPause = page.getByTestId('start-pause-button')
     await startPause.click()
@@ -128,7 +141,7 @@ test.describe('父子状态滚动', () => {
       .poll(async () => Number(await page.getByTestId('subtree-duration').getAttribute('data-ms')))
       .toBeGreaterThan(0)
 
-    await canvas.locator('.me-tpc').filter({ hasText: child1Title }).first().click()
+    await clickTopicEdge(child1Title)
     await page.keyboard.press('Delete')
     const confirmDialog = page.locator('.el-dialog').filter({ hasText: '删除任务' })
     await expect(confirmDialog).toBeVisible()

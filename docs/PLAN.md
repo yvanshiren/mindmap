@@ -7,6 +7,15 @@
 
 ---
 
+## 0. 2026-12-10 变更记录
+
+- 工作台改为常驻 64px 图标栏 + 浮层内容栏/详情面板；`/workspace` 画布宿主宽度恒为「视口 − 64px」，切换浮层不重建 Mind Elixir、不改变缩放/平移/选中（ADR-0007）。
+- 快速收集与收件箱合并为「待办」：图标栏入口与 `/todo` 页面，`/inbox` 重定向到 `/todo`；列表在侧栏内容栏，选中条目详情在主区域；支持「插入现有空间」与「新建任务空间」；已转化条目折叠在列表底部（ADR-0008）。
+- 新增 RPC `convert_inbox_item_to_new_map` 与迁移 `20261210000100_inbox_new_map.sql`，用于单条待办新建任务空间。
+- P6 每日复盘与导出、P7 PWA 仍未完成。
+
+---
+
 ## 1. 总原则
 
 1. **先库后界面**：Schema、RLS、RPC 先跑通并测试，再写页面。
@@ -170,7 +179,7 @@
 
 - `QuickCaptureDialog`：全局 Ctrl/Cmd+K、Enter 提交、Esc 取消、提交后清空。
 - `inbox` service/store：列表、编辑内容、删除。
-- `InboxView.vue`：待整理/已转化分组，批量选择。
+- `TodoView.vue`：待整理/已转化分组，批量选择。
 - `ConvertDialog`：选择任务空间 + 父节点（树选择器）→ `convert_inbox_items`。
 - 转化后若当前空间是目标空间，刷新任务树。
 

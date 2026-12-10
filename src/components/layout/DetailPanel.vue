@@ -29,6 +29,9 @@ function nudgeDetail(delta: number) {
   <aside
     class="detail-panel"
     :class="{ collapsed: ui.detailPanelCollapsed }"
+    :style="{ width: `${ui.detailWidth}px` }"
+    :aria-hidden="ui.detailPanelCollapsed"
+    :inert="ui.detailPanelCollapsed"
     aria-label="任务详情"
   >
     <header class="detail-header">
@@ -61,15 +64,24 @@ function nudgeDetail(delta: number) {
 </template>
 
 <style scoped>
+/*
+ * The detail panel floats above the canvas. It is a fixed overlay so opening
+ * or closing it never changes the canvas host size (which would reset the
+ * Mind Elixir viewport via its ResizeObserver).
+ */
 .detail-panel {
-  position: relative;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 36;
   min-width: 0;
+  max-width: calc(100vw - 64px);
   overflow: hidden;
   border-left: 1px solid #e7ebf0;
   background: #fff;
-  transition:
-    width 180ms ease,
-    transform 180ms ease;
+  box-shadow: -18px 0 50px rgba(15, 23, 42, 0.16);
+  transition: transform 180ms ease;
 }
 
 .resize-handle {
@@ -126,20 +138,7 @@ function nudgeDetail(delta: number) {
 
 .collapsed {
   border-left: 0;
-}
-
-@media (max-width: 899px) {
-  .detail-panel {
-    position: fixed;
-    inset: 0 0 0 auto;
-    z-index: 35;
-    width: min(340px, 90vw);
-    transform: translateX(100%);
-    box-shadow: -18px 0 50px rgba(15, 23, 42, 0.16);
-  }
-
-  .detail-panel:not(.collapsed) {
-    transform: translateX(0);
-  }
+  pointer-events: none;
+  transform: translateX(100%);
 }
 </style>

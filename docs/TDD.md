@@ -109,7 +109,7 @@ src/
   views/
     LoginView.vue
     WorkspaceView.vue        # 主工作台（左侧栏 + 画布 + 详情）
-    InboxView.vue
+    TodoView.vue             # 待办（快速收集 + 整理 + 转化）
     DailyReviewView.vue
     SettingsView.vue
   components/
@@ -119,6 +119,7 @@ src/
       DetailPanel.vue
     mindmap/
       MindMapCanvas.vue      # 唯一持有 Mind Elixir 实例的组件
+      NodeContextMenu.vue    # 节点右键菜单（开始/暂停、打开详情）
     task/
       TaskDetail.vue
       TaskStatusSelect.vue
@@ -128,7 +129,7 @@ src/
       ActiveBadge.vue
     inbox/
       QuickCaptureDialog.vue
-      InboxList.vue
+      TodoList.vue           # 待办列表（侧栏内容栏）
       ConvertDialog.vue
     common/
       SaveStatus.vue
@@ -336,18 +337,33 @@ rpc sync_map_structure(mapId, baseRevision, snapshot)
 
 **没有秒表**：页面不保存「已流逝秒数」，不每秒刷新。累计耗时只在加载、切换任务、开始/暂停后重新计算。
 
-### 5.5 快速收集与转化
+### 5.5 待办：收集、整理与转化
+
+快速收集与收件箱已合并为「待办」：左侧图标栏只有「待办」入口，对应 `/todo` 页面，`/inbox` 永久重定向到 `/todo`。待办列表在侧栏内容栏，选中条目的详情在主区域；`/review` 与 `/settings` 不显示内容栏。数据库表仍是 `inbox_items`。
 
 ```text
-Ctrl/Cmd + K 或侧栏按钮 → QuickCaptureDialog
+Ctrl/Cmd + K 或「待办」内容栏 → QuickCaptureDialog
   → Enter 提交 → insert inbox_items(content, status='pending')
   → 清空输入框、toast、焦点留在输入框
 
-收件箱 → 批量勾选 → 选择任务空间 + 父节点
+/todo
+  → 侧栏内容栏：TodoList 显示待整理条目，支持勾选批量整理
+  → 主区域：选中条目的内容、编辑、删除与转化入口
+  → 已转化条目折叠在列表底部
+
+插入现有空间 → ConvertDialog（existing）
+  → 选择任务空间 + 父节点
   → rpc convert_inbox_items(itemIds, mapId, parentMexId)
   → 服务端：校验父节点 → 逐个插入任务（sort_order 递增）→ 更新条目为 converted
   → 返回 { tasks, revision }
-  → 若当前空间就是目标空间 → 重新加载任务树
+  → 更新本地条目状态与 targetTaskId；若当前空间就是目标空间 → 重新加载任务树
+
+新建任务空间 → ConvertDialog（new-map）或详情页单条按钮
+  → 每个选中条目调用一次 rpc convert_inbox_item_to_new_map(itemId)
+  → 服务端：新建 task_maps（标题取内容前 200 字符）+ 根任务
+  → 条目置为 converted，target_task_id 指向新根任务
+  → 返回 { map, rootTask, item }；重新加载任务空间列表
+  → 批量新建按条目串行执行；部分失败时成功条目已转化，失败条目保持 pending 可重试
 ```
 
 ### 5.6 每日复盘
@@ -409,6 +425,7 @@ Ctrl/Cmd + K 或侧栏按钮 → QuickCaptureDialog
 | `update_session_note` | `p_session_id uuid`、`p_note text` | `void` | `SESSION_NOT_FOUND`、`NOTE_TOO_LONG` |
 | `delete_work_session` | `p_session_id uuid` | `void` | `SESSION_NOT_FOUND`、`SESSION_ACTIVE` |
 | `convert_inbox_items` | `p_item_ids uuid[]`、`p_map_id uuid`、`p_parent_mex_id text default null` | `{ tasks, revision }` | `ITEM_NOT_PENDING`、`PARENT_NOT_FOUND`、`MAP_NOT_FOUND` |
+| `convert_inbox_item_to_new_map` | `p_item_id uuid` | `{ map, rootTask, item }` | `ITEM_NOT_FOUND`、`ITEM_NOT_PENDING`、`INVALID_TITLE` |
 
 ### 6.1 直接 PostgREST 的读写
 

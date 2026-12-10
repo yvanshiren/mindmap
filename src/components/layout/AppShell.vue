@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 
 import QuickCaptureDialog from '@/components/inbox/QuickCaptureDialog.vue'
 import DetailPanel from '@/components/layout/DetailPanel.vue'
@@ -7,7 +8,17 @@ import Sidebar from '@/components/layout/Sidebar.vue'
 import { useUiStore } from '@/stores/ui'
 
 const ui = useUiStore()
+const route = useRoute()
 const isNarrow = ref(false)
+// Only the workspace and todo pages own a sidebar content column. Review and
+// settings navigate directly, so their main area spans the full width after
+// the permanent 64px rail.
+const hasContentColumn = computed(
+  () => route.name === 'workspace' || route.name === 'todo',
+)
+// The task detail overlay is part of the workspace; other pages own their full
+// content width and must not be covered by it.
+const showDetailPanel = computed(() => route.name === 'workspace')
 let narrowQuery: MediaQueryList | null = null
 
 function applyViewport(matches: boolean) {
@@ -53,11 +64,20 @@ onBeforeUnmount(() => {
     :class="{
       'sidebar-collapsed': ui.sidebarCollapsed,
       'detail-collapsed': ui.detailPanelCollapsed,
+      'overlay-shell': showDetailPanel,
+      'has-content-column': hasContentColumn,
       narrow: isNarrow,
     }"
     :style="{
       '--sidebar-content-width': `${ui.sidebarWidth}px`,
       '--detail-width': `${ui.detailWidth}px`,
+      '--sidebar-overlay-width': ui.sidebarCollapsed
+        ? '0px'
+        : `min(${ui.sidebarWidth}px, calc(100vw - 64px))`,
+      '--detail-overlay-width':
+        !showDetailPanel || ui.detailPanelCollapsed
+          ? '0px'
+          : `min(${ui.detailWidth}px, calc(100vw - 64px))`,
     }"
   >
     <Sidebar />
@@ -66,10 +86,10 @@ onBeforeUnmount(() => {
       <slot />
     </main>
 
-    <DetailPanel />
+    <DetailPanel v-if="showDetailPanel" />
 
     <button
-      v-if="ui.detailPanelCollapsed"
+      v-if="showDetailPanel && ui.detailPanelCollapsed"
       class="detail-reveal"
       type="button"
       aria-label="展开详情"
@@ -88,30 +108,30 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/*
+ * On the workspace (overlay shell) the canvas column is always exactly
+ * `viewport - 64px`. The 64px icon rail is permanent; the left content column
+ * and the right detail panel are overlays, so toggling either one never
+ * resizes the canvas host (which would otherwise trigger Mind Elixir's
+ * ResizeObserver fit and reset zoom/pan).
+ *
+ * Other pages have no canvas, so the content column keeps its normal in-flow
+ * width there and cannot cover page content.
+ */
 .app-shell {
   display: grid;
-  grid-template-columns:
-    calc(64px + var(--sidebar-content-width)) minmax(0, 1fr)
-    var(--detail-width);
+  grid-template-columns: 64px minmax(0, 1fr);
   height: 100vh;
   min-height: 0;
   overflow: hidden;
   color: var(--ink, #1f2329);
   background: var(--bg, #f6f7f8);
-  transition: grid-template-columns 180ms ease;
 }
 
-.app-shell.sidebar-collapsed {
-  grid-template-columns: 64px minmax(0, 1fr) var(--detail-width);
-}
-
-.app-shell.detail-collapsed {
-  grid-template-columns:
-    calc(64px + var(--sidebar-content-width)) minmax(0, 1fr) 0;
-}
-
-.app-shell.sidebar-collapsed.detail-collapsed {
-  grid-template-columns: 64px minmax(0, 1fr) 0;
+/* Only workspace/todo keep an in-flow content column. On the workspace the
+ * column floats (overlay-shell), so the grid always stays `64px + 1fr` there. */
+.app-shell.has-content-column:not(.overlay-shell):not(.sidebar-collapsed) {
+  grid-template-columns: calc(64px + var(--sidebar-content-width)) minmax(0, 1fr);
 }
 
 .shell-content {
@@ -177,11 +197,8 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 899px) {
-  .app-shell,
-  .app-shell.sidebar-collapsed,
-  .app-shell.detail-collapsed,
-  .app-shell.sidebar-collapsed.detail-collapsed {
-    grid-template-columns: 64px minmax(0, 1fr) 0;
+  .app-shell {
+    grid-template-columns: 64px minmax(0, 1fr);
   }
 
   .detail-reveal {

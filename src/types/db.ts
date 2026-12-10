@@ -236,6 +236,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      convert_inbox_item_to_new_map: {
+        Args: { p_item_id: string }
+        Returns: Json
+      }
       convert_inbox_items: {
         Args: {
           p_item_ids: string[]

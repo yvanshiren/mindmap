@@ -6,6 +6,8 @@
 **目标用户：** 个人用户  
 **后端服务：** Supabase（Free Plan）
 
+> **2026-12-10 变更：** 快速收集（Quick Capture）与收件箱（Inbox）已合并为单一「待办」界面与 `/todo` 页面，`/inbox` 重定向到 `/todo`；数据库表仍为 `inbox_items`。本文中分列的「快速收集」「收件箱」描述保留为历史需求，实际交互以 ADR-0008（`docs/adr/0008-merge-inbox-into-todo.md`）为准。
+
 ---
 
 # 1. 产品概述

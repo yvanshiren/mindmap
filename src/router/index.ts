@@ -2,8 +2,8 @@ import { createRouter, createWebHistory } from 'vue-router'
 
 import { useAuthStore } from '@/stores/auth'
 import LoginView from '@/views/LoginView.vue'
-import InboxView from '@/views/InboxView.vue'
 import PlaceholderView from '@/views/PlaceholderView.vue'
+import TodoView from '@/views/TodoView.vue'
 import WorkspaceView from '@/views/WorkspaceView.vue'
 
 declare module 'vue-router' {
@@ -37,14 +37,17 @@ const router = createRouter({
       },
     },
     {
-      path: '/inbox',
-      name: 'inbox',
-      component: InboxView,
+      path: '/todo',
+      name: 'todo',
+      component: TodoView,
       meta: {
         requiresAuth: true,
-        title: '收件箱',
-        placeholder: '快速收集与收件箱将在 P5 实现。',
+        title: '待办',
       },
+    },
+    {
+      path: '/inbox',
+      redirect: '/todo',
     },
     {
       path: '/review',

@@ -13,8 +13,11 @@ import {
 } from 'vue'
 
 import SaveStatus from '@/components/common/SaveStatus.vue'
+import NodeContextMenu from '@/components/mindmap/NodeContextMenu.vue'
 import { useStructureSync } from '@/composables/useStructureSync'
+import { useSessionStore } from '@/stores/session'
 import { useTasksStore } from '@/stores/tasks'
+import { useUiStore } from '@/stores/ui'
 import type { TaskMapLayout } from '@/types/domain'
 import { directionToLayout, layoutToDirection } from '@/utils/layout'
 import { toMindElixirData } from '@/utils/tree'
@@ -25,6 +28,8 @@ const props = withDefaults(defineProps<{ layout?: TaskMapLayout }>(), {
 const emit = defineEmits<{ 'layout-change': [layout: TaskMapLayout] }>()
 
 const tasks = useTasksStore()
+const session = useSessionStore()
+const ui = useUiStore()
 const {
   conflictOpen,
   reloading,
@@ -48,6 +53,14 @@ const removeConfirmTitles = ref<string[]>([])
 let pendingRemoveResolution: ((confirmed: boolean) => void) | null = null
 let resizeFitTimer: ReturnType<typeof setTimeout> | null = null
 let resizeObserver: ResizeObserver | null = null
+
+const nodeMenu = ref({ open: false, x: 0, y: 0, mexId: '' })
+
+const nodeMenuActive = computed(() => {
+  const task = tasks.selectedTask
+  return !!task && session.activeSession?.taskId === task.id
+})
+
 let lastEditPointer: {
   x: number
   y: number
@@ -77,6 +90,7 @@ function handleDirectionChange(direction: number) {
 
 function handleScale(scale: number) {
   currentScale.value = scale
+  closeNodeMenu()
 }
 
 function syncStatusAttributes() {
@@ -193,11 +207,124 @@ function scheduleResizeFit() {
   }, 150)
 }
 
+function closeNodeMenu() {
+  if (nodeMenu.value.open) {
+    nodeMenu.value = { ...nodeMenu.value, open: false }
+  }
+}
+
 function handleSelection(nodes: NodeObj[]) {
   const selected = nodes[0]
   if (selected) {
     tasks.select(selected.id)
+    // A right-click selects the node before opening the menu; only a real
+    // selection change (via click/keyboard) should dismiss it.
+    if (nodeMenu.value.open && selected.id !== nodeMenu.value.mexId) {
+      closeNodeMenu()
+    }
+  } else if (nodeMenu.value.open) {
+    closeNodeMenu()
   }
+}
+
+function handleNodeContextMenu(event: MouseEvent) {
+  const instance = mind.value
+  const target = event.target
+  if (!instance || !(target instanceof HTMLElement)) return
+
+  const topic = target.closest<HTMLElement>('.me-tpc')
+  const nodeObj = (topic as Topic | null)?.nodeObj
+  if (!topic || !nodeObj) return
+
+  event.preventDefault()
+  event.stopPropagation()
+
+  instance.selectNode(topic as Topic)
+  tasks.select(String(nodeObj.id))
+  nodeMenu.value = {
+    open: true,
+    x: event.clientX,
+    y: event.clientY,
+    mexId: String(nodeObj.id),
+  }
+}
+
+async function toggleNodeSession() {
+  const task = tasks.selectedTask
+  if (!task || session.loading) return
+  if (session.activeSession?.taskId === task.id) {
+    await session.pause(task.id)
+  } else {
+    await session.start(task)
+  }
+  closeNodeMenu()
+}
+
+function openNodeDetail() {
+  const task = tasks.selectedTask
+  if (task) {
+    tasks.select(task.mexId)
+    ui.setDetailPanelCollapsed(false)
+  }
+  closeNodeMenu()
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  if (target.isContentEditable) return true
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return true
+  return !!target.closest('#input-box')
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  return !!target.closest('button, a, [role="button"], [role="menuitem"]')
+}
+
+function hasBlockingUi(): boolean {
+  if (nodeMenu.value.open || removeConfirmOpen.value || conflictOpen.value || ui.quickCaptureOpen) {
+    return true
+  }
+  // Element Plus dialogs are teleported, so check any visible overlay as well.
+  return Array.from(document.querySelectorAll<HTMLElement>('.el-overlay')).some(
+    (element) => element.getClientRects().length > 0,
+  )
+}
+
+function handleSpaceKeydown(event: KeyboardEvent) {
+  // Mind Elixir's keypress plugin calls preventDefault on every container
+  // keydown, so `defaultPrevented` cannot be used to opt out here.
+  if (event.repeat) return
+  if (event.code !== 'Space' && event.key !== ' ') return
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+  if (isEditableTarget(event.target) || isInteractiveTarget(event.target)) return
+  if (hasBlockingUi()) return
+
+  const task = tasks.selectedTask
+  if (!task || session.loading) return
+
+  event.preventDefault()
+  if (session.activeSession?.taskId === task.id) {
+    void session.pause(task.id)
+  } else {
+    void session.start(task)
+  }
+}
+
+function handleDocumentPointerDown(event: PointerEvent) {
+  if (!nodeMenu.value.open) return
+  const target = event.target
+  if (target instanceof Element && target.closest('[data-testid="node-context-menu"]')) {
+    return
+  }
+  closeNodeMenu()
+}
+
+function handleDocumentKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && nodeMenu.value.open) {
+    closeNodeMenu()
+  }
+  handleSpaceKeydown(event)
 }
 
 function requestRemoveConfirmation(topics: Topic[]): Promise<boolean> {
@@ -269,13 +396,19 @@ function destroyMind() {
   }
 
   instance.bus.removeListener('operation', scheduleSync)
+  instance.bus.removeListener('operation', closeNodeMenu)
   instance.bus.removeListener('selectNodes', handleSelection)
+  instance.bus.removeListener('unselectNodes', closeNodeMenu)
+  instance.bus.removeListener('move', closeNodeMenu)
   instance.bus.removeListener('changeDirection', handleDirectionChange)
   instance.bus.removeListener('scale', handleScale)
+  instance.container.removeEventListener('contextmenu', handleNodeContextMenu)
+  instance.container.removeEventListener('wheel', closeNodeMenu)
   instance.container.removeEventListener('pointerdown', handleEditPointerDown, true)
   instance.container.removeEventListener('dblclick', handleDoubleClickEdit, true)
   instance.container.removeEventListener('keydown', handleKeydown)
   instance.container.removeEventListener('pointerup', handlePointerUp)
+  closeNodeMenu()
   detach()
   instance.destroy()
   mind.value = null
@@ -305,7 +438,12 @@ async function renderTree(data: MindElixirData) {
         }),
       )
       instance.bus.addListener('operation', scheduleSync)
+      instance.bus.addListener('operation', closeNodeMenu)
       instance.bus.addListener('selectNodes', handleSelection)
+      instance.bus.addListener('unselectNodes', closeNodeMenu)
+      instance.bus.addListener('move', closeNodeMenu)
+      instance.container.addEventListener('contextmenu', handleNodeContextMenu)
+      instance.container.addEventListener('wheel', closeNodeMenu, { passive: true })
       instance.container.addEventListener('keydown', handleKeydown)
       instance.container.addEventListener('pointerup', handlePointerUp)
       mind.value = instance
@@ -370,6 +508,8 @@ watch(
 
 onMounted(() => {
   window.addEventListener('beforeunload', handleBeforeUnload)
+  document.addEventListener('pointerdown', handleDocumentPointerDown)
+  document.addEventListener('keydown', handleDocumentKeydown)
   if (host.value) {
     resizeObserver = new ResizeObserver(scheduleResizeFit)
     resizeObserver.observe(host.value)
@@ -378,6 +518,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload)
+  document.removeEventListener('pointerdown', handleDocumentPointerDown)
+  document.removeEventListener('keydown', handleDocumentKeydown)
   resizeObserver?.disconnect()
   if (resizeFitTimer) clearTimeout(resizeFitTimer)
   destroyMind()
@@ -391,6 +533,17 @@ onBeforeUnmount(() => {
     :data-direction="layout"
   >
     <div ref="host" class="mindmap-host"></div>
+
+    <NodeContextMenu
+      :open="nodeMenu.open"
+      :x="nodeMenu.x"
+      :y="nodeMenu.y"
+      :active="nodeMenuActive"
+      :loading="session.loading"
+      @toggle-session="toggleNodeSession"
+      @open-detail="openNodeDetail"
+      @close="closeNodeMenu"
+    />
 
     <div v-if="tasks.tree" class="canvas-status">
       <SaveStatus @retry="retry" />
@@ -542,13 +695,13 @@ onBeforeUnmount(() => {
 .canvas-status {
   position: absolute;
   top: 14px;
-  right: 14px;
+  right: calc(14px + var(--detail-overlay-width, 0px));
   z-index: 8;
 }
 
 .zoom-controls {
   position: absolute;
-  right: 14px;
+  right: calc(14px + var(--detail-overlay-width, 0px));
   bottom: 14px;
   z-index: 8;
   display: flex;
@@ -593,9 +746,14 @@ onBeforeUnmount(() => {
   font-size: 11px;
 }
 
+/* Keep the canvas controls in the corridor not covered by the overlays. */
 .mindmap-wrap :deep(.mind-elixir-toolbar.rb) {
-  right: 14px;
+  right: calc(14px + var(--detail-overlay-width, 0px));
   bottom: 70px;
+}
+
+.mindmap-wrap :deep(.mind-elixir-toolbar.lt) {
+  left: calc(20px + var(--sidebar-overlay-width, 0px));
 }
 
 .canvas-overlay {

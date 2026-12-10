@@ -33,6 +33,7 @@ declare module 'vue' {
     ElTag: typeof import('element-plus/es')['ElTag']
     ElTreeSelect: typeof import('element-plus/es')['ElTreeSelect']
     MindMapCanvas: typeof import('./components/mindmap/MindMapCanvas.vue')['default']
+    NodeContextMenu: typeof import('./components/mindmap/NodeContextMenu.vue')['default']
     QuickCaptureDialog: typeof import('./components/inbox/QuickCaptureDialog.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
@@ -41,6 +42,7 @@ declare module 'vue' {
     StartPauseButton: typeof import('./components/work-session/StartPauseButton.vue')['default']
     TaskDetail: typeof import('./components/task/TaskDetail.vue')['default']
     TaskStatusSelect: typeof import('./components/task/TaskStatusSelect.vue')['default']
+    TodoList: typeof import('./components/inbox/TodoList.vue')['default']
     WorkSessionList: typeof import('./components/task/WorkSessionList.vue')['default']
   }
 }

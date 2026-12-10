@@ -22,10 +22,12 @@
 | `20261206000700_indexes.sql` | 查询索引 | 0002–0006 |
 | `20261206000800_rls.sql` | 所有表的 RLS 策略 | 0002–0006 |
 | `20261206000900_rpc.sql` | 所有业务 RPC | 0002–0008 |
+| `20261210000100_inbox_new_map.sql` | 单条待办新建任务空间 RPC `convert_inbox_item_to_new_map`（ADR-0008） | 0006、0009 |
 
 规则：
 
 - 只增不改：已应用到 `mindmap-dev` 的迁移不回头修改，后续变更另开文件。
+- `20261210000100_inbox_new_map.sql` 是后续增量迁移，只新增函数与授权，不修改既有的表、索引或 RPC 文件。
 - 每个文件末尾写清「验证 SQL」，便于 `db push` 后人工核对。
 - 有真实数据后禁止 `supabase db reset`（ADR-0004）。
 
@@ -151,6 +153,8 @@ create table public.inbox_items (
   updated_at timestamptz not null default now()
 );
 ```
+
+表结构保持不变。ADR-0008 将「快速收集 + 收件箱」在界面上合并为「待办」，存储层仍使用 `inbox_items`。
 
 ---
 
@@ -1040,6 +1044,73 @@ end;
 $$;
 ```
 
+### 6.10 `convert_inbox_item_to_new_map`
+
+单条待办的「新建任务空间」转化：锁定 pending 条目，以内容前 200 字符创建 `task_maps`，再插入根任务，最后把条目置为 `converted` 并写入 `target_task_id`。同一用户的转化用 advisory lock 串行化，避免并发重复转化。
+
+```sql
+create or replace function public.convert_inbox_item_to_new_map(p_item_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_user uuid := auth.uid();
+  v_item public.inbox_items;
+  v_content text;
+  v_map public.task_maps;
+  v_root public.tasks;
+begin
+  if v_user is null then
+    raise exception 'NOT_AUTHENTICATED';
+  end if;
+
+  -- 同一用户的收件箱转化串行化
+  perform pg_advisory_xact_lock(hashtext(v_user::text));
+
+  select * into v_item
+  from public.inbox_items
+  where id = p_item_id and user_id = v_user
+  for update;
+
+  if not found then
+    raise exception 'ITEM_NOT_FOUND';
+  end if;
+  if v_item.status <> 'pending' then
+    raise exception 'ITEM_NOT_PENDING';
+  end if;
+
+  -- inbox check 保证 1..1000；map 标题上限 200，任务标题上限 1000。
+  v_content := btrim(v_item.content);
+
+  insert into public.task_maps (user_id, title)
+  values (v_user, left(v_content, 200))
+  returning * into v_map;
+
+  insert into public.tasks (user_id, map_id, mex_id, parent_id, title, status, sort_order)
+  values (v_user, v_map.id, gen_random_uuid()::text, null, v_content, 'todo', 0)
+  returning * into v_root;
+
+  update public.inbox_items
+  set status = 'converted',
+      target_task_id = v_root.id
+  where id = v_item.id
+  returning * into v_item;
+
+  return jsonb_build_object(
+    'map', to_jsonb(v_map),
+    'rootTask', to_jsonb(v_root),
+    'item', to_jsonb(v_item)
+  );
+end;
+$$;
+```
+
+- 每条待办生成独立的任务空间，多个条目不会合并到同一空间。
+- 标题只截断到 200 字符，新任务的标题保留完整内容（最多 1000 字符）。
+- 重复调用同一已转化条目会抛 `ITEM_NOT_PENDING`。
+
 ---
 
 ## 7. 函数授权
@@ -1056,6 +1127,7 @@ revoke all on function public.set_task_status(uuid, text) from public, anon;
 revoke all on function public.update_session_note(uuid, text) from public, anon;
 revoke all on function public.delete_work_session(uuid) from public, anon;
 revoke all on function public.convert_inbox_items(uuid[], uuid, text) from public, anon;
+revoke all on function public.convert_inbox_item_to_new_map(uuid) from public, anon;
 
 grant execute on function public.create_task_map(text) to authenticated;
 grant execute on function public.delete_task_map(uuid) to authenticated;
@@ -1066,6 +1138,7 @@ grant execute on function public.set_task_status(uuid, text) to authenticated;
 grant execute on function public.update_session_note(uuid, text) to authenticated;
 grant execute on function public.delete_work_session(uuid) to authenticated;
 grant execute on function public.convert_inbox_items(uuid[], uuid, text) to authenticated;
+grant execute on function public.convert_inbox_item_to_new_map(uuid) to authenticated;
 ```
 
 ---
@@ -1134,6 +1207,7 @@ where ended_at is not null and ended_at < started_at;
 | 旧 revision 提交结构 | `REVISION_CONFLICT` |
 | 构造环 / 两个根 | `TASK_CYCLE` / `ROOT_COUNT` |
 | 重复转化收件箱条目 | `ITEM_NOT_PENDING` |
+| 单条待办新建任务空间 | 生成新 `task_maps` + 根任务；条目转 `converted` 并写 `target_task_id`；重复转化报 `ITEM_NOT_PENDING` |
 
 ### 8.4 回滚
 

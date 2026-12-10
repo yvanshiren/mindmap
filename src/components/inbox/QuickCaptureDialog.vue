@@ -88,7 +88,7 @@ onBeforeUnmount(clearFocusTimer)
     :close-on-press-escape="!capturing"
     @opened="focusInput"
   >
-    <p class="capture-hint">先记下来，稍后在收件箱整理到任务树。</p>
+    <p class="capture-hint">先记下来，稍后在待办整理到任务树。</p>
     <el-alert
       v-if="errorMessage"
       type="error"

@@ -1,14 +1,20 @@
 import { getSupabaseClient } from '@/services/supabase'
+import type { Database } from '@/types/db'
 import type {
   AffectedTask,
   InboxItem,
   InboxItemStatus,
   Task,
+  TaskMap,
+  TaskMapLayout,
   TaskStatus,
 } from '@/types/domain'
+import { DEFAULT_MAP_LAYOUT } from '@/utils/layout'
 
 export type InboxErrorCode =
+  | 'ITEM_NOT_FOUND'
   | 'ITEM_NOT_PENDING'
+  | 'INVALID_TITLE'
   | 'MAP_NOT_FOUND'
   | 'PARENT_NOT_FOUND'
   | 'NODE_LIMIT'
@@ -45,10 +51,32 @@ interface TaskRow {
   completed_at: string | null
 }
 
+type TaskMapRow = Database['public']['Tables']['task_maps']['Row']
+
 export interface ConvertInboxResult {
   tasks: Task[]
   revision: number
   affectedTasks: AffectedTask[]
+}
+
+export interface ConvertInboxToNewMapResult {
+  map: TaskMap
+  rootTask: Task
+  item: InboxItem
+}
+
+function toTaskMap(row: TaskMapRow, rootTask: Task): TaskMap {
+  return {
+    id: row.id,
+    title: row.title,
+    revision: row.revision,
+    layout: (row.layout as TaskMapLayout | null) ?? DEFAULT_MAP_LAYOUT,
+    rootTaskId: rootTask.id,
+    rootStatus: rootTask.status,
+    rootCompletedAt: rootTask.completedAt,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
 }
 
 function toInboxItem(row: InboxItemRow): InboxItem {
@@ -92,8 +120,14 @@ function mapError(error: unknown): InboxError {
   const value = error as { message?: unknown; code?: unknown }
   const detail = `${String(value?.code ?? '')} ${String(value?.message ?? (error instanceof Error ? error.message : ''))}`
 
+  if (detail.includes('ITEM_NOT_FOUND')) {
+    return new InboxError('ITEM_NOT_FOUND', '收件箱条目不存在或已被删除')
+  }
   if (detail.includes('ITEM_NOT_PENDING')) {
     return new InboxError('ITEM_NOT_PENDING', '条目已被转化，请刷新后重试')
+  }
+  if (detail.includes('INVALID_TITLE')) {
+    return new InboxError('INVALID_TITLE', '标题无效，无法创建任务空间')
   }
   if (detail.includes('MAP_NOT_FOUND')) {
     return new InboxError('MAP_NOT_FOUND', '任务空间不存在或已删除')
@@ -211,6 +245,35 @@ export async function convertInboxItems(
       tasks: (result.tasks ?? []).map(toTask),
       revision: result.revision,
       affectedTasks: toAffectedTasks(result.affectedTasks),
+    }
+  })
+}
+
+export async function convertInboxItemToNewMap(
+  itemId: string,
+): Promise<ConvertInboxToNewMapResult> {
+  return run(async () => {
+    const { data, error } = await getSupabaseClient().rpc('convert_inbox_item_to_new_map', {
+      p_item_id: itemId,
+    })
+    if (error) {
+      throw error
+    }
+
+    const result = data as unknown as {
+      map?: TaskMapRow
+      rootTask?: TaskRow
+      item?: InboxItemRow
+    } | null
+    if (!result?.map || !result.rootTask || !result.item) {
+      throw new Error('转化失败：服务端未返回完整数据')
+    }
+
+    const rootTask = toTask(result.rootTask)
+    return {
+      map: toTaskMap(result.map, rootTask),
+      rootTask,
+      item: toInboxItem(result.item),
     }
   })
 }

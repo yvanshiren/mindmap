@@ -2,13 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
+import TodoList from '@/components/inbox/TodoList.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useMapsStore } from '@/stores/maps'
 import { useSessionStore } from '@/stores/session'
 import { useUiStore } from '@/stores/ui'
 import type { TaskMap } from '@/types/domain'
 
-type SidebarSection = 'workspace' | 'capture' | 'inbox' | 'review' | 'settings'
+type SidebarSection = 'workspace' | 'todo' | 'review' | 'settings'
 
 const auth = useAuthStore()
 const maps = useMapsStore()
@@ -17,6 +18,12 @@ const ui = useUiStore()
 const route = useRoute()
 const router = useRouter()
 const sidebarEl = ref<HTMLElement | null>(null)
+// Only the workspace canvas needs the content column to float above it.
+const overlayMode = computed(() => route.name === 'workspace')
+// Review and settings are direct pages without a second column.
+const hasContentColumn = computed(
+  () => route.name === 'workspace' || route.name === 'todo',
+)
 
 const mapDialogOpen = ref(false)
 const mapDialogMode = ref<'create' | 'rename'>('create')
@@ -47,8 +54,11 @@ const railItems: Array<{ section: SidebarSection; label: string; icon: string }>
     label: '工作空间',
     icon: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
   },
-  { section: 'capture', label: '快速收集', icon: 'M13 2 4 14h6l-1 8 9-12h-6z' },
-  { section: 'inbox', label: '收件箱', icon: 'M4 5h16v14H4zM4 14h5l2 3h2l2-3h5' },
+  {
+    section: 'todo',
+    label: '待办',
+    icon: 'M5 4h14v16H5zM8 9l1.5 1.5L12 7.5M8 15h6',
+  },
   { section: 'review', label: '每日复盘', icon: 'M7 3h10v18H7zM10 8h4M10 12h4M10 16h2' },
   {
     section: 'settings',
@@ -58,7 +68,7 @@ const railItems: Array<{ section: SidebarSection; label: string; icon: string }>
 ]
 
 const routeSection = computed<SidebarSection>(() => {
-  if (route.name === 'inbox') return 'inbox'
+  if (route.name === 'todo') return 'todo'
   if (route.name === 'review') return 'review'
   if (route.name === 'settings') return 'settings'
   return 'workspace'
@@ -66,17 +76,11 @@ const routeSection = computed<SidebarSection>(() => {
 
 const sectionMeta = computed(() => {
   switch (panelSection.value) {
-    case 'capture':
+    case 'todo':
       return {
-        title: '快速收集',
-        description: '先记下来，稍后整理进任务树。',
-        action: '立即收集',
-      }
-    case 'inbox':
-      return {
-        title: '收件箱',
-        description: '整理快速收集的内容并转化为任务。',
-        action: '打开收件箱',
+        title: '待办',
+        description: '收集、整理并转化为任务。',
+        action: '打开待办',
       }
     case 'review':
       return {
@@ -99,11 +103,26 @@ const sectionMeta = computed(() => {
   }
 })
 
-watch(routeSection, (section) => {
-  if (!ui.sidebarCollapsed && !overlayOpen.value) {
-    panelSection.value = section
-  }
-})
+watch(
+  routeSection,
+  (section) => {
+    if (!ui.sidebarCollapsed && !overlayOpen.value) {
+      panelSection.value = section
+    }
+  },
+  // Each view owns its own AppShell/Sidebar instance, so initialize the panel
+  // from the route when navigating directly to /todo or /workspace.
+  { immediate: true },
+)
+
+watch(
+  () => route.name,
+  () => {
+    if (!hasContentColumn.value) {
+      closeOverlay()
+    }
+  },
+)
 
 watch(
   () => ui.sidebarCollapsed,
@@ -229,30 +248,25 @@ function handleDocumentKeydown(event: KeyboardEvent) {
 }
 
 function handleRailClick(section: SidebarSection) {
-  showOverlay(section, true)
-  if (section === 'capture') {
+  // Review and settings are direct pages: never open or pin a content column.
+  if (section === 'review' || section === 'settings') {
     closeOverlay()
-    ui.openQuickCapture()
+    panelSection.value = section
+    void router.push(`/${section}`)
     return
   }
-  if (section === 'workspace') {
-    void router.push('/workspace')
-  } else if (section === 'inbox') {
-    void router.push('/inbox')
-  } else if (section === 'review') {
-    void router.push('/review')
-  } else if (section === 'settings') {
-    void router.push('/settings')
-  }
+
+  showOverlay(section, true)
+  void router.push(section === 'workspace' ? '/workspace' : '/todo')
 }
 
 function runSectionAction() {
-  if (panelSection.value === 'capture') {
-    if (ui.sidebarCollapsed) closeOverlay()
-    ui.openQuickCapture()
+  if (panelSection.value === 'review' || panelSection.value === 'settings') {
+    closeOverlay()
+    void router.push(`/${panelSection.value}`)
     return
   }
-  const target = panelSection.value === 'workspace' ? '/workspace' : `/${panelSection.value}`
+  const target = panelSection.value === 'workspace' ? '/workspace' : '/todo'
   void router.push(target)
   if (ui.sidebarCollapsed) closeOverlay()
 }
@@ -386,7 +400,7 @@ async function handleSignOut() {
   <aside
     ref="sidebarEl"
     class="sidebar"
-    :class="{ collapsed: ui.sidebarCollapsed }"
+    :class="{ collapsed: ui.sidebarCollapsed, 'overlay-mode': overlayMode }"
     data-testid="sidebar"
     @mouseleave="scheduleOverlayClose"
   >
@@ -397,7 +411,7 @@ async function handleSignOut() {
           v-for="item in railItems"
           :key="item.section"
           class="rail-button"
-          :class="{ active: panelSection === item.section || (item.section === 'capture' && ui.quickCaptureOpen) }"
+          :class="{ active: panelSection === item.section }"
           type="button"
           :aria-label="item.label"
           :data-testid="`rail-${item.section}`"
@@ -410,7 +424,7 @@ async function handleSignOut() {
           <span class="rail-tooltip">{{ item.label }}</span>
         </button>
       </div>
-      <div class="rail-bottom">
+      <div v-if="hasContentColumn" class="rail-bottom">
         <button
           class="rail-button"
           type="button"
@@ -428,7 +442,7 @@ async function handleSignOut() {
     </nav>
 
     <section
-      v-if="!ui.sidebarCollapsed || overlayOpen"
+      v-if="hasContentColumn && (!ui.sidebarCollapsed || overlayOpen)"
       class="sidebar-content"
       :class="{ floating: ui.sidebarCollapsed }"
       :style="{ width: `${ui.sidebarWidth}px` }"
@@ -527,6 +541,8 @@ async function handleSignOut() {
           </div>
         </section>
       </div>
+
+      <TodoList v-else-if="panelSection === 'todo'" />
 
       <div v-else class="section-panel">
         <p>{{ sectionMeta.description }}</p>
@@ -721,10 +737,27 @@ async function handleSignOut() {
   animation: panel-in 180ms ease-out;
 }
 
-.sidebar-content.floating {
+/*
+ * On the workspace, the content column floats above the canvas instead of
+ * taking part in the layout flow. The permanent rail occupies its own 64px
+ * grid column, so the overlay starts right after it and never changes the
+ * canvas width.
+ */
+.sidebar.overlay-mode .sidebar-content {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 64px;
+  z-index: 65;
+  height: auto;
+  box-shadow: 18px 0 50px rgba(16, 24, 40, 0.14);
+}
+
+.sidebar:not(.overlay-mode) .sidebar-content.floating {
   position: fixed;
   inset: 0 auto 0 64px;
   z-index: 65;
+  height: auto;
   box-shadow: 18px 0 50px rgba(16, 24, 40, 0.14);
 }
 
@@ -1132,10 +1165,11 @@ button:focus-visible {
 }
 
 @media (max-width: 899px) {
-  .sidebar-content:not(.floating) {
+  .sidebar:not(.overlay-mode) .sidebar-content {
     position: fixed;
     inset: 0 auto 0 64px;
     z-index: 65;
+    height: auto;
     box-shadow: 18px 0 50px rgba(16, 24, 40, 0.14);
   }
 

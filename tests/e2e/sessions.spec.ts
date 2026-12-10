@@ -97,6 +97,19 @@ test.describe('工作记录', () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
 
     let canvas = page.getByTestId('mindmap-canvas')
+    // The detail panel is an overlay now, so a node can be partially covered.
+    // Click its visible left edge rather than the possibly covered center.
+    const clickTopicEdge = async (title: string) => {
+      const topic = page
+        .getByTestId('mindmap-canvas')
+        .locator('.me-tpc')
+        .filter({ hasText: title })
+        .first()
+      const box = await topic.boundingBox()
+      await topic.click({
+        position: { x: 10, y: Math.max(1, Math.round((box?.height ?? 34) / 2)) },
+      })
+    }
     await expect(canvas.getByText(mapTitle, { exact: true })).toBeVisible({ timeout: 20_000 })
     await canvas.locator('.me-tpc').filter({ hasText: mapTitle }).first().click()
     await expect(page.getByTestId('task-detail-title')).toHaveText(mapTitle)
@@ -126,7 +139,7 @@ test.describe('工作记录', () => {
     await expect(canvas.getByText(childTitle, { exact: true })).toBeVisible({ timeout: 20_000 })
     await expect(page.getByTestId('save-status')).toHaveText('已保存', { timeout: 15_000 })
 
-    await canvas.locator('.me-tpc').filter({ hasText: childTitle }).first().click()
+    await clickTopicEdge(childTitle)
     await expect(page.getByTestId('task-detail-title')).toHaveText(childTitle)
     await expect(startPause).toHaveText('开始')
     await startPause.click()
@@ -144,7 +157,7 @@ test.describe('工作记录', () => {
     await page.waitForURL('**/workspace')
     canvas = page.getByTestId('mindmap-canvas')
     await expect(canvas.getByText(childTitle, { exact: true })).toBeVisible()
-    await canvas.locator('.me-tpc').filter({ hasText: childTitle }).first().click()
+    await clickTopicEdge(childTitle)
     await expect(page.getByTestId('active-badge')).toHaveText('记录中')
     await expect(page.getByTestId('start-pause-button')).toHaveText('暂停')
 
