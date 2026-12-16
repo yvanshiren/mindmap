@@ -63,7 +63,7 @@ test.describe('画布浮层与节点快捷菜单', () => {
     const startPause = page.getByTestId('start-pause-button')
 
     await expect(canvas.getByText(mapTitle, { exact: true })).toBeVisible({ timeout: 20_000 })
-    // Let the mount-time ResizeObserver fit settle before snapshotting the view.
+    // Let initial layout and fit settle before snapshotting the view.
     await page.waitForTimeout(400)
 
     await root.click()

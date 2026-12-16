@@ -66,8 +66,7 @@ function nudgeDetail(delta: number) {
 <style scoped>
 /*
  * The detail panel floats above the canvas. It is a fixed overlay so opening
- * or closing it never changes the canvas host size (which would reset the
- * Mind Elixir viewport via its ResizeObserver).
+ * or closing it never changes the canvas host size or the Mind Elixir viewport.
  */
 .detail-panel {
   position: fixed;

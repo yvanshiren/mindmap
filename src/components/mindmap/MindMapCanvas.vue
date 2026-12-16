@@ -54,8 +54,6 @@ const removeConfirmOpen = ref(false)
 const removeConfirmCount = ref(0)
 const removeConfirmTitles = ref<string[]>([])
 let pendingRemoveResolution: ((confirmed: boolean) => void) | null = null
-let resizeFitTimer: ReturnType<typeof setTimeout> | null = null
-let resizeObserver: ResizeObserver | null = null
 let renderSeq = 0
 
 const CLICK_MOVE_THRESHOLD = 5
@@ -223,14 +221,6 @@ function handleWheelZoom(event: WheelEvent) {
   const direction = event.deltaY > 0 ? -1 : 1
   const step = event.ctrlKey || event.metaKey ? instance.scaleSensitivity : 0.08
   instance.scale(instance.scaleVal + direction * step)
-}
-
-function scheduleResizeFit() {
-  if (resizeFitTimer) clearTimeout(resizeFitTimer)
-  resizeFitTimer = setTimeout(() => {
-    resizeFitTimer = null
-    fitToWindow()
-  }, 150)
 }
 
 function closeNodeMenu() {
@@ -644,18 +634,12 @@ onMounted(() => {
   window.addEventListener('beforeunload', handleBeforeUnload)
   document.addEventListener('pointerdown', handleDocumentPointerDown)
   document.addEventListener('keydown', handleDocumentKeydown)
-  if (host.value) {
-    resizeObserver = new ResizeObserver(scheduleResizeFit)
-    resizeObserver.observe(host.value)
-  }
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload)
   document.removeEventListener('pointerdown', handleDocumentPointerDown)
   document.removeEventListener('keydown', handleDocumentKeydown)
-  resizeObserver?.disconnect()
-  if (resizeFitTimer) clearTimeout(resizeFitTimer)
   destroyMind()
 })
 </script>

@@ -112,8 +112,7 @@ onBeforeUnmount(() => {
  * On the workspace (overlay shell) the canvas column is always exactly
  * `viewport - 64px`. The 64px icon rail is permanent; the left content column
  * and the right detail panel are overlays, so toggling either one never
- * resizes the canvas host (which would otherwise trigger Mind Elixir's
- * ResizeObserver fit and reset zoom/pan).
+ * resizes the canvas host or disturbs the Mind Elixir viewport.
  *
  * Other pages have no canvas, so the content column keeps its normal in-flow
  * width there and cannot cover page content.
