@@ -15,6 +15,7 @@ import {
 import SaveStatus from '@/components/common/SaveStatus.vue'
 import NodeContextMenu from '@/components/mindmap/NodeContextMenu.vue'
 import { useStructureSync } from '@/composables/useStructureSync'
+import { useMapsStore } from '@/stores/maps'
 import { useSessionStore } from '@/stores/session'
 import { useTasksStore } from '@/stores/tasks'
 import { useUiStore } from '@/stores/ui'
@@ -27,6 +28,7 @@ const props = withDefaults(defineProps<{ layout?: TaskMapLayout }>(), {
 })
 const emit = defineEmits<{ 'layout-change': [layout: TaskMapLayout] }>()
 
+const maps = useMapsStore()
 const tasks = useTasksStore()
 const session = useSessionStore()
 const ui = useUiStore()
@@ -47,14 +49,38 @@ const host = ref<HTMLDivElement | null>(null)
 const mind = shallowRef<MindElixir | null>(null)
 const renderError = ref('')
 const currentScale = ref(1)
+const treeRendered = ref(false)
 const removeConfirmOpen = ref(false)
 const removeConfirmCount = ref(0)
 const removeConfirmTitles = ref<string[]>([])
 let pendingRemoveResolution: ((confirmed: boolean) => void) | null = null
 let resizeFitTimer: ReturnType<typeof setTimeout> | null = null
 let resizeObserver: ResizeObserver | null = null
+let renderSeq = 0
+
+const CLICK_MOVE_THRESHOLD = 5
+
+type CanvasPointerKind = 'blank' | 'node' | 'other'
+
+let canvasPointer: {
+  pointerId: number
+  kind: CanvasPointerKind
+  x: number
+  y: number
+  moved: boolean
+} | null = null
 
 const nodeMenu = ref({ open: false, x: 0, y: 0, mexId: '' })
+
+const showCanvasLoading = computed(() => {
+  if (renderError.value) {
+    return false
+  }
+  if (!tasks.tree) {
+    return tasks.loading || maps.loading
+  }
+  return !treeRendered.value
+})
 
 const nodeMenuActive = computed(() => {
   const task = tasks.selectedTask
@@ -210,6 +236,95 @@ function scheduleResizeFit() {
 function closeNodeMenu() {
   if (nodeMenu.value.open) {
     nodeMenu.value = { ...nodeMenu.value, open: false }
+  }
+}
+
+function handleCanvasMove() {
+  closeNodeMenu()
+  if (canvasPointer) {
+    canvasPointer.moved = true
+  }
+}
+
+function classifyCanvasPointerTarget(target: EventTarget | null): CanvasPointerKind {
+  if (!(target instanceof Element)) {
+    return 'other'
+  }
+  if (
+    target.closest(
+      '#input-box, .mind-elixir-toolbar, .mind-elixir-ghost, .me-epd, .svg-label, .topiclinks, .summary, .circle, button, a, [role="button"], [role="menuitem"]',
+    )
+  ) {
+    return 'other'
+  }
+  if (target.closest('.me-tpc')) {
+    return 'node'
+  }
+  if (
+    target === mind.value?.container ||
+    target.classList.contains('map-canvas') ||
+    target.classList.contains('me-nodes')
+  ) {
+    return 'blank'
+  }
+  return 'other'
+}
+
+function handleCanvasPointerDown(event: PointerEvent) {
+  if (event.pointerType === 'mouse' && event.button !== 0) {
+    canvasPointer = null
+    return
+  }
+  canvasPointer = {
+    pointerId: event.pointerId,
+    kind: classifyCanvasPointerTarget(event.target),
+    x: event.clientX,
+    y: event.clientY,
+    moved: false,
+  }
+}
+
+function handleCanvasPointerMove(event: PointerEvent) {
+  if (!canvasPointer || event.pointerId !== canvasPointer.pointerId || canvasPointer.moved) {
+    return
+  }
+  const dx = event.clientX - canvasPointer.x
+  const dy = event.clientY - canvasPointer.y
+  if (dx * dx + dy * dy > CLICK_MOVE_THRESHOLD * CLICK_MOVE_THRESHOLD) {
+    canvasPointer.moved = true
+  }
+}
+
+function handleCanvasPointerUp(event: PointerEvent) {
+  const pointer = canvasPointer
+  canvasPointer = null
+  if (!pointer || event.pointerId !== pointer.pointerId || pointer.moved) {
+    return
+  }
+  if (event.pointerType === 'mouse' && event.button !== 0) {
+    return
+  }
+  const dx = event.clientX - pointer.x
+  const dy = event.clientY - pointer.y
+  if (dx * dx + dy * dy > CLICK_MOVE_THRESHOLD * CLICK_MOVE_THRESHOLD) {
+    return
+  }
+
+  if (pointer.kind === 'node') {
+    if (tasks.selectedTask) {
+      ui.setDetailPanelCollapsed(false)
+    }
+    return
+  }
+
+  if (pointer.kind === 'blank' && tasks.selectedTask && !ui.detailPanelCollapsed) {
+    ui.setDetailPanelCollapsed(true)
+  }
+}
+
+function handleCanvasPointerCancel(event: PointerEvent) {
+  if (canvasPointer && event.pointerId === canvasPointer.pointerId) {
+    canvasPointer = null
   }
 }
 
@@ -399,24 +514,29 @@ function destroyMind() {
   instance.bus.removeListener('operation', closeNodeMenu)
   instance.bus.removeListener('selectNodes', handleSelection)
   instance.bus.removeListener('unselectNodes', closeNodeMenu)
-  instance.bus.removeListener('move', closeNodeMenu)
+  instance.bus.removeListener('move', handleCanvasMove)
   instance.bus.removeListener('changeDirection', handleDirectionChange)
   instance.bus.removeListener('scale', handleScale)
   instance.container.removeEventListener('contextmenu', handleNodeContextMenu)
   instance.container.removeEventListener('wheel', closeNodeMenu)
   instance.container.removeEventListener('pointerdown', handleEditPointerDown, true)
+  instance.container.removeEventListener('pointerdown', handleCanvasPointerDown, true)
+  instance.container.removeEventListener('pointermove', handleCanvasPointerMove, true)
+  instance.container.removeEventListener('pointerup', handleCanvasPointerUp, true)
+  instance.container.removeEventListener('pointercancel', handleCanvasPointerCancel, true)
   instance.container.removeEventListener('dblclick', handleDoubleClickEdit, true)
   instance.container.removeEventListener('keydown', handleKeydown)
   instance.container.removeEventListener('pointerup', handlePointerUp)
+  canvasPointer = null
   closeNodeMenu()
   detach()
   instance.destroy()
   mind.value = null
 }
 
-async function renderTree(data: MindElixirData) {
+async function renderTree(data: MindElixirData): Promise<boolean> {
   if (!host.value) {
-    return
+    return false
   }
 
   try {
@@ -441,7 +561,7 @@ async function renderTree(data: MindElixirData) {
       instance.bus.addListener('operation', closeNodeMenu)
       instance.bus.addListener('selectNodes', handleSelection)
       instance.bus.addListener('unselectNodes', closeNodeMenu)
-      instance.bus.addListener('move', closeNodeMenu)
+      instance.bus.addListener('move', handleCanvasMove)
       instance.container.addEventListener('contextmenu', handleNodeContextMenu)
       instance.container.addEventListener('wheel', closeNodeMenu, { passive: true })
       instance.container.addEventListener('keydown', handleKeydown)
@@ -453,17 +573,21 @@ async function renderTree(data: MindElixirData) {
         throw error
       }
       if (mind.value !== instance) {
-        return
+        return false
       }
       instance.bus.addListener('changeDirection', handleDirectionChange)
       instance.bus.addListener('scale', handleScale)
       instance.container.addEventListener('pointerdown', handleEditPointerDown, true)
+      instance.container.addEventListener('pointerdown', handleCanvasPointerDown, true)
+      instance.container.addEventListener('pointermove', handleCanvasPointerMove, true)
+      instance.container.addEventListener('pointerup', handleCanvasPointerUp, true)
+      instance.container.addEventListener('pointercancel', handleCanvasPointerCancel, true)
       instance.container.addEventListener('dblclick', handleDoubleClickEdit, true)
       attach(instance)
       instance.scaleFit()
       currentScale.value = instance.scaleVal
       syncStatusAttributes()
-      return
+      return true
     }
 
     mind.value.refresh(data)
@@ -471,9 +595,11 @@ async function renderTree(data: MindElixirData) {
     currentScale.value = mind.value.scaleVal
     syncStatusAttributes()
     baseline()
+    return true
   } catch (error) {
     renderError.value = error instanceof Error ? error.message : '思维导图渲染失败'
     destroyMind()
+    return false
   }
 }
 
@@ -481,13 +607,21 @@ watch(
   () => tasks.tree,
   async (tree) => {
     renderError.value = ''
+    const seq = ++renderSeq
     if (!tree) {
+      treeRendered.value = false
       destroyMind()
       return
     }
 
     await nextTick()
-    await renderTree(toMindElixirData(tree))
+    if (seq !== renderSeq) {
+      return
+    }
+    const ok = await renderTree(toMindElixirData(tree))
+    if (seq === renderSeq) {
+      treeRendered.value = ok
+    }
   },
   { immediate: true, flush: 'post' },
 )
@@ -545,18 +679,23 @@ onBeforeUnmount(() => {
       @close="closeNodeMenu"
     />
 
-    <div v-if="tasks.tree" class="canvas-status">
+    <div v-if="treeRendered" class="canvas-status">
       <SaveStatus @retry="retry" />
     </div>
 
-    <div v-if="tasks.tree" class="zoom-controls" aria-label="画布缩放">
+    <div v-if="treeRendered" class="zoom-controls" aria-label="画布缩放">
       <button type="button" aria-label="缩小" data-testid="zoom-out" @click="zoomOut">−</button>
       <span data-testid="zoom-value">{{ zoomPercent }}</span>
       <button type="button" aria-label="放大" data-testid="zoom-in" @click="zoomIn">+</button>
       <button class="zoom-fit" type="button" data-testid="zoom-fit" @click="fitToWindow">适应</button>
     </div>
 
-    <div v-if="!tasks.tree" class="canvas-overlay">
+    <div v-if="showCanvasLoading" class="canvas-loading" role="status" data-testid="canvas-loading">
+      <span class="canvas-spinner" aria-hidden="true"></span>
+      <span>加载中…</span>
+    </div>
+
+    <div v-else-if="!tasks.tree" class="canvas-overlay">
       <div class="empty-icon" aria-hidden="true">
         <span></span>
         <span></span>
@@ -754,6 +893,35 @@ onBeforeUnmount(() => {
 
 .mindmap-wrap :deep(.mind-elixir-toolbar.lt) {
   left: calc(20px + var(--sidebar-overlay-width, 0px));
+}
+
+.canvas-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #64748b;
+  background: rgba(251, 252, 254, 0.78);
+  font-size: 12px;
+}
+
+.canvas-spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid #dbe5f4;
+  border-top-color: #2d7ff9;
+  border-radius: 50%;
+  animation: canvas-spin 0.8s linear infinite;
+}
+
+@keyframes canvas-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .canvas-overlay {

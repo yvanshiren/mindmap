@@ -2,7 +2,7 @@
 
 **项目**：MindMap — 个人任务树与时间追踪
 **版本**：V1.0（设计冻结前）
-**日期**：2026-12-06
+**日期**：2026-12-06（2026-12-16 补充桌面端）
 **输入**：PRD v1.2、`docs/01-prd-review.md`、ADR-0001 ~ ADR-0004
 
 ---
@@ -25,7 +25,7 @@
 
 ### 1.2 明确不做（本版）
 
-- 实时跳动的计时器显示（PRD v1.1 已删除）。
+- 实时跳动的计时器显示（PRD v1.1 已删除；桌面悬浮球卡片打开时一次性计算并冻结已记录时长是唯一 UI 例外，见 ADR-0009）。
 - 离线查看/离线编辑、离线写入队列。
 - JSON 导入/恢复。
 - 实时协同、CRDT、冲突自动合并。
@@ -46,6 +46,7 @@
 | D6 | `sort_order` 整数 + 移动时重排同级；每空间恰好一个根任务 | PRD §6.2 |
 | D7 | PWA 安装进 MVP；JSON 导入与离线数据不进 | PRD §8/§11 |
 | D8 | 单个远程 Supabase 项目 `mindmap-dev`，不用 Docker 本地栈 | ADR-0004 |
+| D9 | 桌面端用 Tauri 2 复用同一 SPA/Supabase 账号，并提供置顶悬浮球 | ADR-0009 |
 
 ---
 
@@ -95,6 +96,32 @@ Cloudflare Pages：只托管 dist/ 静态文件（HTML/JS/CSS/图标），无业
 | 时间 | dayjs + utc/timezone 插件 | 统计时区与跨午夜拆分 |
 | PWA | vite-plugin-pwa | 只缓存外壳 |
 | 测试 | Vitest + Playwright | 单测 + 真实库集成 + E2E |
+
+### 2.3 桌面端（Tauri 2）
+
+同一份 `dist/` 也可由 `src-tauri/` 的 Tauri 2 壳加载，运行时仍是同一个 Vue 应用 + Supabase 账号；桌面壳只负责窗口、托盘、自启与悬浮球，不引入新服务端或新数据表（ADR-0009）。
+
+```text
+src-tauri/
+  src/lib.rs                 # 主窗口/悬浮球窗口、托盘、单实例、自启、IPC 命令
+  tauri.conf.json            # main 窗口 create:false；NSIS currentUser 打包
+  capabilities/default.json  # main + ball 的窗口/事件/autostart 权限
+src/desktop/
+  tauri.ts                   # 动态导入 @tauri-apps/api 的窗口/事件/IPC 封装
+  ballState.ts               # 活动记录 → 悬浮球状态、冻结耗时、提示文案
+  visibility.ts              # 显示规则：active && !(visible && focused && !minimized)
+  ballGeometry.ts            # 物理像素 bounds、scaleFactor、clamp、位置存取
+  DesktopBallBridge.vue      # 主窗口桥接（仅 Tauri 挂载，跨路由常驻）
+  BallWindow.vue             # 悬浮球窗口（?window=ball）
+```
+
+- 主窗口 `main` 在 Rust `setup` 中创建，支持 `--autostart` 隐藏启动；关闭只隐藏到托盘，仅托盘「退出」真正退出；`single-instance` 再次启动唤起主窗口；release 首次运行默认启用自启。
+- 悬浮球 `ball` 为 64×64 逻辑像素无边框透明置顶窗口，跳过任务栏；点击展开为 260×150 卡片，卡片打开时冻结已记录时长，只提供「暂停」。
+- `DesktopBallBridge` 在主窗口启动后初始化 auth、监听焦点/移动/缩放/可见性/球请求事件，并在 60 秒轮询、聚焦、可见性恢复、球点击时刷新活动记录。主→球事件 `ball-state` / `ball-notice`，球→主事件 `ball-request-state` / `ball-pause`。
+- 球显示规则由 `visibility.ts` 纯函数统一判断；暂停走主窗口 `sessionStore.pause()`，成功后隐藏，失败提示并刷新以纠正跨设备陈旧状态。
+- 不使用 Realtime；两端共享同一 Supabase 账号会话。Windows 下 WebView2 忽略 `BackgroundThrottlingPolicy::Disabled`，主窗口隐藏时轮询可能被节流，但事件处理与暂停不依赖定时器。
+- 窗口位置、尺寸与 clamp 以物理像素计算并保存到 localStorage，按目标显示器 `scaleFactor` 换算逻辑尺寸，支持混合 DPI 多显示器；Windows 下用 `SW_SHOWNOACTIVATE` 显示悬浮球，不抢占前台焦点。
+- 球窗口透明边角未实现 click-through；无到点提醒、系统通知与空闲检测。
 
 ---
 
@@ -162,10 +189,19 @@ src/
     export/csv.ts
     export/json.ts
     errors.ts
+  desktop/
+    tauri.ts                 # 动态导入 Tauri API，浏览器/jsdom 不加载
+    ballState.ts
+    visibility.ts
+    ballGeometry.ts
+    DesktopBallBridge.vue    # 仅 Tauri 挂载的主窗口桥接
+    BallWindow.vue           # ?window=ball 渲染的悬浮球窗口
   types/
     domain.ts
     db.ts                    # supabase gen types 生成
 ```
+
+桌面壳位于仓库根的 `src-tauri/`（Tauri 2，Rust），不属于 `src/` 前端；构建/测试命令见 §11 与 §12.4。
 
 ### 3.1 职责约束
 
@@ -676,6 +712,7 @@ idle → saving → saved
 - `utils/export/csv.ts`：引号、逗号、换行、BOM、拆分行同 ID。
 - `utils/export/markdown.ts`：空数据、特殊字符、任务排序。
 - 错误码映射。
+- 桌面端：`ballState`（状态映射、标题回退、冻结耗时）、`visibility`（显示规则）、`ballGeometry`（物理像素 bounds、混合 DPI/多显示器 clamp、位置存储）、`DesktopBallBridge`（启动初始化、事件、暂停、失败后刷新）、`BallWindow`（卡片展开/收起、拖动阈值、冻结耗时、高 DPI 尺寸）。
 
 ### 11.2 集成测试（真实 `mindmap-dev`）
 
@@ -726,6 +763,14 @@ idle → saving → saved
 - 只缓存同源静态资源与 `index.html`；Supabase 请求不缓存。
 - manifest：名称、短名称、主题色、192/512 图标、`display: standalone`。
 - 离线打开时显示「离线，无法加载数据」，不展示缓存业务数据。
+
+### 12.4 桌面端（Tauri 2）
+
+- 前置条件：Node.js 24+、Rust 工具链（`rustc`/`cargo` 在 PATH；Git Bash 下可 `export PATH="$HOME/.cargo/bin:$PATH"`）、Visual Studio Build Tools（C++ 桌面开发）与 WebView2 Runtime。
+- 开发：`npm run desktop:dev`（Tauri CLI 自动执行 `npm run dev`）；前端构建：`npm run desktop:build`（先 `npm run build` 再编译 release）。
+- 打包：Windows NSIS，`installMode: currentUser`，产物在 `src-tauri/target/release/bundle/nsis/`；未签名。前端环境变量在构建时从 `.env.local` 注入，必须包含 `VITE_SUPABASE_URL` 与 `VITE_SUPABASE_ANON_KEY`。
+- 运行行为：主窗口关闭到托盘；托盘「打开 MindMap」显示并聚焦；「退出」结束进程；单实例；release 首次启动启用开机自启（注册当前 exe + `--autostart`），debug 构建跳过；带 `--autostart` 启动时主窗口隐藏。
+- 测试：桌面端逻辑用 Vitest 单测（`tests/unit/desktop-*.spec.ts`、`tests/unit/ball-window.spec.ts`，jsdom 下不加载 Tauri API）；原生托盘/自启/拖动/焦点等需手工验收。`eslint.config.js` 忽略 `src-tauri/target` 与 `src-tauri/gen`。
 
 ---
 

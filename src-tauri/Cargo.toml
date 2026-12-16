@@ -1,0 +1,23 @@
+[package]
+name = "mindmap"
+version = "0.1.0"
+description = "MindMap desktop shell"
+authors = ["杨境添"]
+edition = "2021"
+
+[lib]
+name = "mindmap_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.8.1", features = [] }
+
+[dependencies]
+tauri = { version = "=2.13.1", features = ["tray-icon"] }
+tauri-plugin-autostart = "=2.7.0"
+tauri-plugin-single-instance = "=2.5.5"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_UI_WindowsAndMessaging"] }

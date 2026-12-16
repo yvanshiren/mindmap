@@ -178,6 +178,7 @@ test.describe('工作台壳层', () => {
     await page.getByRole('button', { name: mapA, exact: true }).click()
     await expect(page.getByTestId('mindmap-canvas').getByText(mapA, { exact: true })).toBeVisible()
     expect(Date.now() - switchStarted).toBeLessThan(600)
+    await expect(page.getByTestId('canvas-loading')).toHaveCount(0)
     await page.waitForTimeout(1_300)
     await page.unroute('**/rest/v1/tasks*')
 

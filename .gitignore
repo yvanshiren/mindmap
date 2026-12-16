@@ -40,3 +40,7 @@ supabase/.branches/
 
 # design hook local config
 .impeccable/
+
+# Tauri desktop shell build artifacts
+src-tauri/target/
+src-tauri/gen/

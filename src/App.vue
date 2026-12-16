@@ -2,6 +2,8 @@
 import { watch } from 'vue'
 import { RouterView } from 'vue-router'
 
+import DesktopBallBridge from '@/desktop/DesktopBallBridge.vue'
+import { isTauriDesktop } from '@/desktop/tauri'
 import { useAuthStore } from '@/stores/auth'
 import { useInboxStore } from '@/stores/inbox'
 import { useMapsStore } from '@/stores/maps'
@@ -9,6 +11,7 @@ import { useSessionStore } from '@/stores/session'
 import { useTasksStore } from '@/stores/tasks'
 import { useUiStore } from '@/stores/ui'
 
+const desktopEnabled = isTauriDesktop()
 const auth = useAuthStore()
 const inbox = useInboxStore()
 const maps = useMapsStore()
@@ -32,4 +35,5 @@ watch(
 
 <template>
   <RouterView />
+  <DesktopBallBridge v-if="desktopEnabled" />
 </template>

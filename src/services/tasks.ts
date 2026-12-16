@@ -52,6 +52,22 @@ export async function loadTasksByMexIds(mapId: string, mexIds: string[]): Promis
   return ((data ?? []) as TaskRow[]).map(toTask)
 }
 
+export async function getTaskTitle(taskId: string): Promise<string | null> {
+  const { data, error } = await getSupabaseClient()
+    .from('tasks')
+    .select('title')
+    .eq('id', taskId)
+    .is('deleted_at', null)
+    .maybeSingle()
+
+  if (error) {
+    throw new Error(`加载任务标题失败：${error.message}`)
+  }
+
+  const title = (data as { title?: unknown } | null)?.title
+  return typeof title === 'string' ? title : null
+}
+
 export interface SyncStructureResult {
   revision: number
   activeSession: unknown | null

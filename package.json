@@ -10,10 +10,14 @@
     "test": "vitest run --root .",
     "test:integration": "vitest run --root . --config vitest.integration.config.ts",
     "test:e2e": "playwright test",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build",
+    "tauri": "tauri"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
+    "@tauri-apps/api": "^2.13.0",
     "dayjs": "^1.11.23",
     "element-plus": "^2.14.9",
     "mind-elixir": "^6.0.3",
@@ -22,6 +26,7 @@
     "vue-router": "^5.6.1"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "^26.6.11",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/eslint-config-prettier": "^10.2.0",

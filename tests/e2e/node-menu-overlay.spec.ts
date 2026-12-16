@@ -58,6 +58,7 @@ test.describe('画布浮层与节点快捷菜单', () => {
     const canvas = page.getByTestId('mindmap-canvas')
     const root = canvas.locator('.me-tpc[data-nodeid]').first()
     const zoomValue = page.getByTestId('zoom-value')
+    const detailPanel = page.getByLabel('任务详情')
     const detailTitle = page.getByTestId('task-detail-title')
     const startPause = page.getByTestId('start-pause-button')
 
@@ -95,18 +96,40 @@ test.describe('画布浮层与节点快捷菜单', () => {
     await page.waitForTimeout(250)
     expect(await readView()).toEqual(before)
     expect(Math.abs((await readCanvasWidth()) - expectedCanvasWidth)).toBeLessThanOrEqual(1)
+    // Interacting with the sidebar overlay must not close the detail panel.
+    await page.getByTestId('sidebar-content').getByText('任务空间', { exact: true }).click()
+    await expect(detailPanel).toHaveAttribute('aria-hidden', 'false')
 
     // Collapsing and reopening the detail overlay keeps zoom, pan and selection.
     await page.getByRole('button', { name: '收起详情面板' }).click()
-    await expect(page.getByLabel('任务详情')).toHaveAttribute('aria-hidden', 'true')
+    await expect(detailPanel).toHaveAttribute('aria-hidden', 'true')
     await page.waitForTimeout(250)
     expect(await readView()).toEqual(before)
     expect(Math.abs((await readCanvasWidth()) - expectedCanvasWidth)).toBeLessThanOrEqual(1)
 
     await page.getByRole('button', { name: '展开详情' }).click()
-    await expect(page.getByLabel('任务详情')).toHaveAttribute('aria-hidden', 'false')
+    await expect(detailPanel).toHaveAttribute('aria-hidden', 'false')
     await page.waitForTimeout(250)
     expect(await readView()).toEqual(before)
+
+    // Clicking inside the detail panel keeps it open.
+    await detailTitle.click()
+    await expect(detailPanel).toHaveAttribute('aria-hidden', 'false')
+
+    // Clicking blank canvas collapses the detail panel; clicking the node reopens it.
+    await page.mouse.click(720, 140)
+    await expect(detailPanel).toHaveAttribute('aria-hidden', 'true')
+    await expect(detailTitle).toHaveText(mapTitle)
+    await root.click()
+    await expect(detailPanel).toHaveAttribute('aria-hidden', 'false')
+    await expect(detailTitle).toHaveText(mapTitle)
+
+    // Dragging across blank canvas (box selection) must not count as a blank click.
+    await page.mouse.move(700, 140)
+    await page.mouse.down()
+    await page.mouse.move(750, 170, { steps: 5 })
+    await page.mouse.up()
+    await expect(detailPanel).toHaveAttribute('aria-hidden', 'false')
 
     // A normal click must not open any menu.
     await root.click()
@@ -149,15 +172,18 @@ test.describe('画布浮层与节点快捷菜单', () => {
     await expect(page.getByLabel('任务详情')).toHaveAttribute('aria-hidden', 'false')
     await expect(detailTitle).toHaveText(mapTitle)
 
-    // Clicking outside dismisses the menu without disturbing selection.
+    // Clicking outside dismisses the menu and collapses the detail panel
+    // without disturbing selection.
     await root.click({ button: 'right' })
     await expect(menu).toBeVisible()
     await page.mouse.click(720, 160)
     await expect(menu).toHaveCount(0)
+    await expect(detailPanel).toHaveAttribute('aria-hidden', 'true')
     await expect(detailTitle).toHaveText(mapTitle)
 
     // Space toggles start/pause for the selected node when focus is on the canvas.
     await root.click()
+    await expect(detailPanel).toHaveAttribute('aria-hidden', 'false')
     await canvas.locator('.map-container').focus()
     await page.keyboard.press('Space')
     await expect(startPause).toHaveText('暂停')

@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 单人使用的任务树与时间追踪工具：Vue 3 SPA + Mind Elixir 画布 + Supabase（Auth / Postgres / RLS / RPC）。业务逻辑全在浏览器，Supabase 负责身份、数据、权限与事务，没有自建服务端。
 
-当前进度：P0–P5 已完成（认证、任务空间、结构编辑、工作记录、待办），并完成工作台浮层布局重构。快速收集与收件箱已合并为「待办」（`/todo`，`/inbox` 重定向）；P6 每日复盘与导出、P7 PWA 尚未实现；`/review` 与 `/settings` 仍是占位页。
+当前进度：P0–P5 已完成（认证、任务空间、结构编辑、工作记录、待办），并完成工作台浮层布局重构。快速收集与收件箱已合并为「待办」（`/todo`，`/inbox` 重定向）；桌面端已提供 Tauri 2 壳与悬浮球（ADR-0009）；P6 每日复盘与导出、P7 PWA 尚未实现；`/review` 与 `/settings` 仍是占位页。
 
 文档是决策源：
 
@@ -14,7 +14,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - `docs/TDD.md` — 技术设计与数据流
 - `docs/migrations-design.md` — 表、RLS、RPC 设计
 - `docs/PLAN.md` — 分阶段计划
-- `docs/adr/` — 架构决策（结构同步、软删除、固定时区、单远程库、容器状态推导、暂停语义、浮层布局、待办合并）
+- `docs/adr/` — 架构决策（结构同步、软删除、固定时区、单远程库、容器状态推导、暂停语义、浮层布局、待办合并、桌面端与悬浮球）
 - `DESIGN.md` — 设计 token 与工作台布局
 - `CONTEXT.md` — 领域词汇；命名/文案优先使用其中的术语（任务空间、任务节点、工作记录、待办…），并避开列出的 Avoid 词
 
@@ -30,6 +30,8 @@ npm run lint
 npm test                 # Vitest 单元测试（jsdom，不访问网络）
 npm run test:integration # 真实远程 Supabase 集成测试
 npm run test:e2e         # Playwright，自动启动 dev server，使用本机 Chrome
+npm run desktop:dev      # Tauri 2 开发窗口（自动启动 npm run dev）
+npm run desktop:build    # 前端构建 + Rust release + NSIS 安装包
 ```
 
 单个测试：
@@ -43,7 +45,7 @@ npx playwright test tests/e2e/auth.spec.ts -g "登录进入工作台"
 
 测试配置：`vitest.config.ts` 排除 `tests/integration` 与 `tests/e2e`；`vitest.integration.config.ts` 只跑 `tests/integration/**/*.spec.ts`、串行执行；`playwright.config.ts` 使用 `channel: 'chrome'`、单 worker。
 
-Windows 注意：`package.json` 的 Vitest 脚本带 `--root .`。Vitest 5 在盘符大小写不一致（`d:` vs `D:`）时会报 `Cannot read properties of undefined (reading 'config')`，`--root .` 可规避；`vitest.config.ts` 里的 `resolve.dedupe: ['pinia', 'vue']` 保证 store 测试只加载一份 Pinia，否则会报 `no active Pinia`。不要移除这两处。
+Windows 注意：`package.json` 的 Vitest 脚本带 `--root .`。Vitest 5 在盘符大小写不一致（`d:` vs `D:`）时会报 `Cannot read properties of undefined (reading 'config')`，`--root .` 可规避；`vitest.config.ts` 里的 `resolve.dedupe: ['pinia', 'vue']` 保证 store 测试只加载一份 Pinia，否则会报 `no active Pinia`。不要移除这两处。Rust 工具链默认可能不在 Git Bash 的 PATH 中，执行 Tauri/Cargo 命令前先 `export PATH="$HOME/.cargo/bin:$PATH"`；`eslint.config.js` 已忽略 `src-tauri/target` 与 `src-tauri/gen`，否则生成的 `__global-api-script.js` 会让 `npm run lint` 失败。
 
 ## 本地配置（不在 git 中）
 
@@ -107,10 +109,24 @@ components/mindmap/MindMapCanvas.vue -> Mind Elixir 实例
 ```
 
 - Pinia store 按领域拆分：`auth`、`maps`、`tasks`、`session`、`inbox`、`ui`。`views` 不直接调用 services 或 supabase。
-- 工作台（`/workspace`）左侧 64px 图标栏常驻，内容栏与详情面板是浮层，画布宿主恒为「视口 − 64px」；切换浮层不得重建 Mind Elixir 或改变缩放/平移/选中。`/todo` 的待办列表在内容栏、详情在主区域；`/inbox` 重定向到 `/todo`；`/review`、`/settings` 无内容栏。
+- 工作台（`/workspace`）左侧 64px 图标栏常驻，内容栏与详情面板是浮层，画布宿主恒为「视口 − 64px」；切换浮层不得重建 Mind Elixir 或改变缩放/平移/选中。点击画布空白处收起详情面板，点击节点重新展开；画布首次渲染前与所选节点工作记录返回前显示加载指示，不闪现 `0` / `<1 分钟`。`/todo` 的待办列表在内容栏、详情在主区域；`/inbox` 重定向到 `/todo`；`/review`、`/settings` 无内容栏。
 - `MindMapCanvas.vue` 是唯一直接持有 Mind Elixir 实例的组件。实例必须放在 `shallowRef` + `markRaw()` 中，绝不放进深层响应式对象；切换空间或卸载时 `destroy()` 并清理监听/定时器。
 - 组件与 API 自动导入由 `unplugin-auto-import` / `unplugin-vue-components` 处理，`src/auto-imports.d.ts`、`src/components.d.ts` 是生成文件，不要手改。Element Plus 样式按需引入。
 - `utils/` 保持纯函数、不依赖 Vue/Pinia，方便单测。
+
+### 桌面端（Tauri 2）
+
+```text
+src-tauri/（Rust 壳）
+src/desktop/（tauri.ts、ballState.ts、visibility.ts、ballGeometry.ts、ballTransition.ts、DesktopBallBridge.vue、BallWindow.vue）
+```
+
+- `src-tauri/src/lib.rs` 在 setup 中按 `tauri.conf.json`（`create: false`）创建主窗口 `main`（最小 640×480，先隐藏并按目标显示器 `workArea` 物理像素显式居中后再显示，`--autostart` 隐藏启动在首次显示前重新居中）；`ball` 窗口加载 `index.html?window=ball`。托盘菜单为「打开 MindMap / 开机自启 / 退出」，关闭主窗口只隐藏到托盘，单实例重复启动唤起主窗口；release 首次启动默认写开机自启（debug 跳过），`--autostart` 启动时主窗口隐藏。
+- 悬浮球显示规则：存在活动工作记录且主窗口不满足「可见 + 聚焦 + 未最小化」。主窗口 `App.vue` 仅在 Tauri（`isTauriDesktop()`）挂载 `DesktopBallBridge`，跨路由常驻；主→球事件 `ball-state` / `ball-notice`，球→主 `ball-request-state` / `ball-pause`，暂停走 `sessionStore.pause()`。`BallWindow` 在浏览器/jsdom 中不挂载；不要绕过 `src/desktop/tauri.ts` 直接在组件里 import Tauri API（保持浏览器不报错、便于单测）。
+- 卡片时长只在打开时计算一次并冻结，是「无秒表」的唯一 UI 例外；不做每秒刷新。球窗口不提供继续/打开主界面，只有暂停。
+- 位置/尺寸/clamp 用物理像素，按目标显示器 `scaleFactor` 把 64×64 / 260×150 逻辑尺寸换算为物理值，再经 `PhysicalPosition` / `PhysicalSize` 设置，避免混合 DPI 多显示器错位；位置存 localStorage `mindmap.ball.position`。Windows 显示球窗用 `SW_SHOWNOACTIVATE`，不得用会抢焦点的 `show()`。卡片展开 160ms、收起 140ms（缩放+淡入淡出，从圆球位置展开，收起淡出结束后再收缩窗口），静止态无动画；时长常量在 `ballTransition.ts` 与 `BallWindow.vue` CSS 中保持同步。状态刷新前比较活动记录与 `BallState`，相同则不重写 store、不重复派发。
+- 主窗口每 60s 轮询活动记录，并在焦点/可见性变化与球请求状态时刷新；不接 Realtime。Windows 忽略 `BackgroundThrottlingPolicy::Disabled`，隐藏时轮询可能被节流，但事件与暂停不依赖定时器。独立事件监听器/定时器必须在卸载时清理。
+- 测试：`tests/unit/desktop-*.spec.ts`、`tests/unit/ball-window.spec.ts`；原生托盘/自启/拖动等需手工验收。安装包输出 `src-tauri/target/release/bundle/nsis/`（未签名 NSIS，currentUser）。
 
 ### 结构编辑（最容易改错的部分）
 
@@ -133,6 +149,8 @@ components/mindmap/MindMapCanvas.vue -> Mind Elixir 实例
 ## 部署
 
 Cloudflare Workers 静态资源：构建命令 `npm run build`，输出 `dist`，平台负责 SPA 回退（不再使用 `_redirects`）。生产环境变量只需 `VITE_SUPABASE_URL`、`VITE_SUPABASE_ANON_KEY`。
+
+桌面端：`npm run desktop:build` 生成 `src-tauri/target/release/bundle/nsis/` 下的 NSIS 安装包（当前用户安装、未签名），前端环境变量在构建时从 `.env.local` 注入。
 
 ## 风格约束
 

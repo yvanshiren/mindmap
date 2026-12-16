@@ -33,6 +33,11 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : '操作失败，请稍后重试'
 }
 
+export interface PauseSessionResult {
+  ok: boolean
+  error?: string
+}
+
 export const useSessionStore = defineStore('session', {
   state: () => ({
     activeSession: null as WorkSession | null,
@@ -42,6 +47,8 @@ export const useSessionStore = defineStore('session', {
     sessions: [] as WorkSession[],
     sessionsTaskId: null as string | null,
     sessionsLoading: false,
+    sessionsLoaded: false,
+    sessionsError: null as string | null,
   }),
 
   getters: {
@@ -140,9 +147,9 @@ export const useSessionStore = defineStore('session', {
       }
     },
 
-    async pause(expectedTaskId?: string) {
+    async pause(expectedTaskId?: string): Promise<PauseSessionResult> {
       if (this.loading) {
-        return
+        return { ok: false, error: '正在处理中，请稍后重试' }
       }
 
       const previousSession = this.activeSession
@@ -162,10 +169,13 @@ export const useSessionStore = defineStore('session', {
           void this.loadSessions(targetTaskId, tasks.descendantIds(targetTaskId))
         }
         broadcastSessionChanged()
+        return { ok: true }
       } catch (error) {
         this.activeSession = previousSession
         this.activeTask = previousTask
-        ElMessage.error(errorMessage(error))
+        const message = errorMessage(error)
+        ElMessage.error(message)
+        return { ok: false, error: message }
       } finally {
         this.loading = false
       }
@@ -215,9 +225,14 @@ export const useSessionStore = defineStore('session', {
 
     async loadSessions(taskId: string, taskIds: string[]) {
       const requestSeq = ++sessionsRequestSeq
+      const sameTask = this.sessionsTaskId === taskId
+      if (!sameTask) {
+        this.sessions = []
+        this.sessionsLoaded = false
+      }
       this.sessionsTaskId = taskId
       this.sessionsLoading = true
-      this.sessions = []
+      this.sessionsError = null
 
       try {
         const sessions = await listSessionsForTaskIds(taskIds.length > 0 ? taskIds : [taskId])
@@ -225,9 +240,12 @@ export const useSessionStore = defineStore('session', {
           return
         }
         this.sessions = sessions
+        this.sessionsLoaded = true
+        this.sessionsError = null
       } catch (error) {
         if (requestSeq === sessionsRequestSeq && this.sessionsTaskId === taskId) {
-          ElMessage.error(errorMessage(error))
+          this.sessionsError = errorMessage(error)
+          ElMessage.error(this.sessionsError)
         }
       } finally {
         if (requestSeq === sessionsRequestSeq && this.sessionsTaskId === taskId) {
@@ -275,6 +293,8 @@ export const useSessionStore = defineStore('session', {
       this.sessions = []
       this.sessionsTaskId = null
       this.sessionsLoading = false
+      this.sessionsLoaded = false
+      this.sessionsError = null
     },
   },
 })

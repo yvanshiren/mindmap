@@ -15,6 +15,22 @@ const noteDraft = ref('')
 const rows = computed(() =>
   session.sessionsTaskId === props.taskId ? session.ownSessions : [],
 )
+const sessionsPending = computed(() => {
+  if (session.sessionsTaskId !== props.taskId) {
+    return true
+  }
+  if (session.sessionsLoaded) {
+    return false
+  }
+  return !session.sessionsError
+})
+const sessionsFailed = computed(
+  () =>
+    session.sessionsTaskId === props.taskId &&
+    !session.sessionsLoaded &&
+    !session.sessionsLoading &&
+    !!session.sessionsError,
+)
 const nowMs = computed(() => Date.now() + session.serverOffsetMs)
 
 watch(
@@ -59,7 +75,8 @@ async function saveNote(row: WorkSession) {
       <span>{{ rows.length }} 条</span>
     </div>
 
-    <p v-if="session.sessionsLoading" class="session-empty">加载中…</p>
+    <p v-if="sessionsPending" class="session-empty">加载中…</p>
+    <p v-else-if="sessionsFailed" class="session-empty">加载失败</p>
     <p v-else-if="rows.length === 0" class="session-empty">暂无工作记录</p>
 
     <article

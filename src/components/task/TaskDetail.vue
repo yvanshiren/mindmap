@@ -18,6 +18,19 @@ const ownSessions = computed(() =>
   task.value && session.sessionsTaskId === task.value.id ? session.ownSessions : [],
 )
 
+const durationState = computed<'loading' | 'ready' | 'error'>(() => {
+  const current = task.value
+  if (!current || session.sessionsTaskId !== current.id) {
+    return 'loading'
+  }
+  if (session.sessionsLoaded) {
+    return 'ready'
+  }
+  return session.sessionsError ? 'error' : 'loading'
+})
+
+const durationsReady = computed(() => durationState.value === 'ready')
+
 const selfMs = computed(() =>
   task.value && session.sessionsTaskId === task.value.id ? session.selfMs : 0,
 )
@@ -89,14 +102,42 @@ const statusType = computed<'info' | 'warning' | 'success' | 'danger'>(() => {
     <div class="summary-grid">
       <div class="detail-card summary-card">
         <span class="detail-label">自身耗时</span>
-        <strong data-testid="self-duration" :data-ms="selfMs">
-          {{ formatDuration(selfMs) }}
+        <strong
+          data-testid="self-duration"
+          :data-ms="durationsReady ? selfMs : undefined"
+          :data-loading="durationState === 'loading' ? 'true' : undefined"
+          :aria-busy="durationState === 'loading'"
+          :title="durationState === 'error' ? (session.sessionsError ?? undefined) : undefined"
+        >
+          <span
+            v-if="durationState === 'loading'"
+            class="duration-spinner"
+            role="status"
+            aria-label="加载中"
+            data-testid="self-duration-loading"
+          ></span>
+          <template v-else-if="durationState === 'error'">—</template>
+          <template v-else>{{ formatDuration(selfMs) }}</template>
         </strong>
       </div>
       <div class="detail-card summary-card">
         <span class="detail-label">含子任务耗时</span>
-        <strong data-testid="subtree-duration" :data-ms="subtreeMs">
-          {{ formatDuration(subtreeMs) }}
+        <strong
+          data-testid="subtree-duration"
+          :data-ms="durationsReady ? subtreeMs : undefined"
+          :data-loading="durationState === 'loading' ? 'true' : undefined"
+          :aria-busy="durationState === 'loading'"
+          :title="durationState === 'error' ? (session.sessionsError ?? undefined) : undefined"
+        >
+          <span
+            v-if="durationState === 'loading'"
+            class="duration-spinner"
+            role="status"
+            aria-label="加载中"
+            data-testid="subtree-duration-loading"
+          ></span>
+          <template v-else-if="durationState === 'error'">—</template>
+          <template v-else>{{ formatDuration(subtreeMs) }}</template>
         </strong>
       </div>
     </div>
@@ -252,6 +293,24 @@ const statusType = computed<'info' | 'warning' | 'success' | 'danger'>(() => {
   color: #0f172a;
   font-size: 16px;
   font-weight: 720;
+}
+
+.duration-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin: 2px 0;
+  border: 2px solid #dbe5f4;
+  border-top-color: #2d7ff9;
+  border-radius: 50%;
+  vertical-align: middle;
+  animation: duration-spin 0.8s linear infinite;
+}
+
+@keyframes duration-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .record-summary {
