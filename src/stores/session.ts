@@ -36,12 +36,36 @@ function errorMessage(error: unknown): string {
 export interface PauseSessionResult {
   ok: boolean
   error?: string
+  /** Ended session returned by the pause RPC (synthesized when needed). */
+  session?: WorkSession | null
+}
+
+export interface StartSessionResult {
+  ok: boolean
+  error?: string
+}
+
+export type StartTaskTarget = Pick<TaskNode, 'id'> & { title?: string | null }
+
+function taskStub(taskId: string, title: string): TaskNode {
+  return {
+    id: taskId,
+    mapId: '',
+    mexId: '',
+    parentId: null,
+    title,
+    status: 'in_progress',
+    sortOrder: 0,
+    completedAt: null,
+    children: [],
+  }
 }
 
 export const useSessionStore = defineStore('session', {
   state: () => ({
     activeSession: null as WorkSession | null,
     activeTask: null as TaskNode | null,
+    lastEndedSession: null as WorkSession | null,
     loading: false,
     serverOffsetMs: 0,
     sessions: [] as WorkSession[],
@@ -110,6 +134,9 @@ export const useSessionStore = defineStore('session', {
       try {
         const active = await getActiveSession()
         this.activeSession = active
+        if (active) {
+          this.lastEndedSession = null
+        }
         const tasks = useTasksStore()
         this.activeTask = active ? tasks.taskById(active.taskId) : null
         if (active) {
@@ -120,28 +147,42 @@ export const useSessionStore = defineStore('session', {
       }
     },
 
-    async start(task: TaskNode) {
-      if (this.loading || this.activeSession?.taskId === task.id) {
-        return
+    async start(task: TaskNode | StartTaskTarget): Promise<StartSessionResult> {
+      const taskId = task.id
+      if (this.loading) {
+        return { ok: false, error: '正在处理中，请稍后重试' }
+      }
+      if (this.activeSession?.taskId === taskId) {
+        this.lastEndedSession = null
+        return { ok: true }
       }
 
       this.loading = true
       try {
-        const result = await startWorkSession(task.id)
+        const result = await startWorkSession(taskId)
         this.serverOffsetMs = serverOffset(result.serverNow)
         this.activeSession = result.session
+        this.lastEndedSession = null
 
         const tasks = useTasksStore()
         tasks.applyAffectedTasks(result.affectedTasks)
         useMapsStore().applyRootStatus(result.affectedTasks)
-        tasks.updateTask(task.id, { status: 'in_progress', completedAt: null })
-        this.activeTask = tasks.taskById(task.id) ?? task
-        if (tasks.selectedTask?.id === task.id) {
-          void this.loadSessions(task.id, tasks.descendantIds(task.id))
+        tasks.updateTask(taskId, { status: 'in_progress', completedAt: null })
+        const existingTask = tasks.taskById(taskId)
+        const providedTitle = typeof task.title === 'string' ? task.title.trim() : ''
+        this.activeTask =
+          existingTask ??
+          ('children' in task ? { ...task, status: 'in_progress', completedAt: null } : null) ??
+          (providedTitle ? taskStub(taskId, providedTitle) : null)
+        if (tasks.selectedTask?.id === taskId) {
+          void this.loadSessions(taskId, tasks.descendantIds(taskId))
         }
         broadcastSessionChanged()
+        return { ok: true }
       } catch (error) {
-        ElMessage.error(errorMessage(error))
+        const message = errorMessage(error)
+        ElMessage.error(message)
+        return { ok: false, error: message }
       } finally {
         this.loading = false
       }
@@ -161,7 +202,17 @@ export const useSessionStore = defineStore('session', {
 
       try {
         const result = await pauseActiveSession(expectedTaskId)
-        this.serverOffsetMs = serverOffset(result.serverNow)
+        const offset = serverOffset(result.serverNow)
+        this.serverOffsetMs = offset
+        const endedAt = new Date(Date.now() + offset).toISOString()
+        const endedSession: WorkSession | null = result.session
+          ? result.session.endedAt
+            ? result.session
+            : { ...result.session, endedAt }
+          : previousSession
+            ? { ...previousSession, endedAt }
+            : null
+        this.lastEndedSession = endedSession
         const tasks = useTasksStore()
         tasks.applyAffectedTasks(result.affectedTasks)
         useMapsStore().applyRootStatus(result.affectedTasks)
@@ -169,7 +220,7 @@ export const useSessionStore = defineStore('session', {
           void this.loadSessions(targetTaskId, tasks.descendantIds(targetTaskId))
         }
         broadcastSessionChanged()
-        return { ok: true }
+        return { ok: true, session: endedSession }
       } catch (error) {
         this.activeSession = previousSession
         this.activeTask = previousTask
@@ -203,9 +254,10 @@ export const useSessionStore = defineStore('session', {
         useMapsStore().applyRootStatus(result.affectedTasks)
         tasks.updateTask(taskId, { status: result.status, completedAt: result.completedAt })
         this.activeSession = result.activeSession
-        this.activeTask = result.activeSession
-          ? tasks.taskById(result.activeSession.taskId)
-          : null
+        if (result.activeSession) {
+          this.lastEndedSession = null
+        }
+        this.activeTask = result.activeSession ? tasks.taskById(result.activeSession.taskId) : null
         if (tasks.selectedTask?.id === taskId) {
           void this.loadSessions(taskId, tasks.descendantIds(taskId))
         }
@@ -288,6 +340,7 @@ export const useSessionStore = defineStore('session', {
       sessionsRequestSeq += 1
       this.activeSession = null
       this.activeTask = null
+      this.lastEndedSession = null
       this.loading = false
       this.serverOffsetMs = 0
       this.sessions = []

@@ -1,6 +1,7 @@
 :root {
+  --bg: #f6f7f8;
   color: #0f172a;
-  background: #f6f8fb;
+  background: var(--bg);
   font-family:
     Inter, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
   font-synthesis: none;
@@ -18,6 +19,7 @@ body,
 #app {
   height: 100%;
   margin: 0;
+  background: var(--bg);
 }
 
 body {

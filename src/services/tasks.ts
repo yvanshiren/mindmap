@@ -68,6 +68,38 @@ export async function getTaskTitle(taskId: string): Promise<string | null> {
   return typeof title === 'string' ? title : null
 }
 
+export interface BallTaskInfo {
+  id: string
+  title: string
+  status: TaskStatus
+  mapId: string
+}
+
+/** Reads lightweight task info used to validate a paused floating-ball task. */
+export async function getTaskBallInfo(taskId: string): Promise<BallTaskInfo | null> {
+  const { data, error } = await getSupabaseClient()
+    .from('tasks')
+    .select('id,title,status,map_id')
+    .eq('id', taskId)
+    .is('deleted_at', null)
+    .maybeSingle()
+
+  if (error) {
+    throw new Error(`加载任务状态失败：${error.message}`)
+  }
+
+  if (!data) {
+    return null
+  }
+  const row = data as { id: string; title: string; status: TaskStatus; map_id: string }
+  return {
+    id: row.id,
+    title: row.title,
+    status: row.status,
+    mapId: row.map_id,
+  }
+}
+
 export interface SyncStructureResult {
   revision: number
   activeSession: unknown | null
@@ -107,9 +139,11 @@ export async function syncMapStructure(
     throw syncError
   }
 
-  const result = data as unknown as (Omit<SyncStructureResult, 'affectedTasks'> & {
-    affectedTasks?: unknown
-  }) | null
+  const result = data as unknown as
+    | (Omit<SyncStructureResult, 'affectedTasks'> & {
+        affectedTasks?: unknown
+      })
+    | null
   if (!result || typeof result.revision !== 'number') {
     throw new Error('结构保存失败：服务端未返回 revision')
   }

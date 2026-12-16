@@ -30,6 +30,7 @@ import {
 import {
   emitBallPause,
   emitBallRequestState,
+  emitBallResume,
   getBallMonitors,
   getBallWindowGeometry,
   listenBallNotice,
@@ -52,7 +53,7 @@ type CardPhase = 'idle' | 'entering' | 'open' | 'closing'
 
 const state = ref<BallState | null>(null)
 const phase = ref<CardPhase>('idle')
-const pausing = ref(false)
+const actionPending = ref(false)
 const notice = ref<string | null>(null)
 const frozenElapsedMs = ref<number | null>(null)
 /** Collapsed window top-left in physical desktop pixels. */
@@ -88,8 +89,12 @@ interface DragSession {
 
 let dragSession: DragSession | null = null
 
-const active = computed(() => state.value?.active === true)
-const tooltipText = computed(() => formatBallTooltip(state.value?.taskTitle))
+const mode = computed(() => state.value?.mode ?? 'idle')
+const present = computed(() => mode.value !== 'idle')
+const isPaused = computed(() => mode.value === 'paused')
+const tooltipText = computed(() =>
+  formatBallTooltip(state.value?.taskTitle, isPaused.value ? 'paused' : 'active'),
+)
 const displayTitle = computed(() => normalizeTaskTitle(state.value?.taskTitle))
 const elapsedText = computed(() => formatDuration(frozenElapsedMs.value ?? 0))
 const expanded = computed(() => phase.value !== 'idle')
@@ -173,17 +178,17 @@ async function syncAnchorFromWindow(): Promise<void> {
 }
 
 async function openCard(): Promise<void> {
-  if (unmounted || !active.value || phase.value !== 'idle' || opening) {
+  if (unmounted || !present.value || phase.value !== 'idle' || opening) {
     return
   }
   opening = true
   try {
     await layoutInit
-    if (unmounted || !active.value || phase.value !== 'idle') {
+    if (unmounted || !present.value || phase.value !== 'idle') {
       return
     }
     await refreshMonitors()
-    if (unmounted || !active.value || phase.value !== 'idle') {
+    if (unmounted || !present.value || phase.value !== 'idle') {
       return
     }
 
@@ -355,38 +360,40 @@ async function handleBallState(payload: unknown): Promise<void> {
   const seq = ++stateEventSeq
   clearHandshakeTimer()
   handshakeAttempts = MAX_HANDSHAKE_RETRIES
-  if (next.active && collapsing) {
+  const nextPresent = next.mode !== 'idle'
+  if (nextPresent && collapsing) {
     await collapsing
     if (unmounted || seq !== stateEventSeq) {
       return
     }
   }
   const sessionChanged =
-    next.active &&
+    nextPresent &&
     (!previous ||
-      !previous.active ||
+      previous.mode !== next.mode ||
       previous.taskId !== next.taskId ||
-      previous.startedAt !== next.startedAt)
+      previous.startedAt !== next.startedAt ||
+      previous.elapsedMs !== next.elapsedMs)
   // Re-emitting an identical refresh must not replace the reactive state object
   // and re-render the open card.
   if (!ballStatesEqual(previous, next)) {
     state.value = next
   }
 
-  if (next.active) {
+  if (nextPresent) {
     if (sessionChanged) {
-      pausing.value = false
+      actionPending.value = false
       if (phase.value === 'entering' || phase.value === 'open') {
-        // The card shows one frozen elapsed value for the session it displays.
-        // If a refresh reveals that the active session changed underneath the
-        // open card, recompute the frozen value for the new session.
+        // Active states freeze elapsed when the card opens; paused states use
+        // the fixed duration of the just-ended session. Keep the card open
+        // across active -> paused so the 开始 button appears immediately.
         frozenElapsedMs.value = elapsedMsAtState(next, Date.now())
       }
     }
     return
   }
 
-  pausing.value = false
+  actionPending.value = false
   notice.value = null
   clearNoticeTimer()
   if (expanded.value) {
@@ -420,28 +427,37 @@ function handleBallNotice(payload: unknown): void {
           typeof (payload as { text?: unknown }).text === 'string'
         ? (payload as { text: string }).text
         : ''
-  pausing.value = false
+  actionPending.value = false
   if (text) {
     showNotice(text)
   }
 }
 
-function handlePause(): void {
-  if (unmounted || pausing.value || !state.value?.active) {
+function handleAction(): void {
+  if (unmounted || actionPending.value || phase.value === 'idle' || !present.value) {
     return
   }
-  pausing.value = true
+  const current = state.value
+  if (!current || current.mode === 'idle') {
+    return
+  }
+  const action = current.mode === 'paused' ? 'resume' : 'pause'
+  actionPending.value = true
   notice.value = null
   clearNoticeTimer()
   void (async () => {
     try {
-      await emitBallPause(state.value?.taskId ?? null)
+      if (action === 'resume') {
+        await emitBallResume(current.taskId ?? null)
+      } else {
+        await emitBallPause(current.taskId ?? null)
+      }
     } catch {
       if (unmounted) {
         return
       }
-      pausing.value = false
-      showNotice('暂停失败，请稍后重试')
+      actionPending.value = false
+      showNotice(action === 'resume' ? '开始失败，请稍后重试' : '暂停失败，请稍后重试')
     }
   })()
 }
@@ -455,7 +471,7 @@ function cleanupDrag(): void {
 }
 
 function handleBallPointerDown(event: PointerEvent): void {
-  if (unmounted || event.button !== 0 || expanded.value || !active.value) {
+  if (unmounted || event.button !== 0 || expanded.value || !present.value) {
     return
   }
   event.preventDefault()
@@ -539,7 +555,7 @@ function handleBallKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Enter' && event.key !== ' ') {
     return
   }
-  if (expanded.value || !active.value) {
+  if (expanded.value || !present.value) {
     return
   }
   event.preventDefault()
@@ -649,12 +665,13 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="ball-window"
-    :class="{ 'ball-window--expanded': expanded }"
+    :class="{ 'ball-window--expanded': expanded, 'ball-window--paused': isPaused }"
     :style="windowStyle"
     :data-phase="phase"
+    :data-mode="mode"
     data-testid="ball-window"
   >
-    <template v-if="state?.active">
+    <template v-if="present">
       <div v-if="phase === 'idle'" class="ball-stage">
         <div
           class="ball"
@@ -691,14 +708,16 @@ onBeforeUnmount(() => {
           {{ notice }}
         </div>
         <button
-          class="pause-button"
+          class="action-button"
+          :class="{ 'action-button--pause': !isPaused }"
           type="button"
           data-testid="ball-pause"
-          :disabled="pausing"
-          :aria-busy="pausing"
-          @click="handlePause"
+          :data-action="isPaused ? 'resume' : 'pause'"
+          :disabled="actionPending"
+          :aria-busy="actionPending"
+          @click="handleAction"
         >
-          暂停
+          {{ isPaused ? '开始' : '暂停' }}
         </button>
       </div>
     </template>
@@ -743,6 +762,17 @@ onBeforeUnmount(() => {
   box-shadow:
     0 0 0 2px #ffffff,
     0 0 0 4px var(--status-doing, #2d7ff9),
+    0 2px 8px rgba(16, 24, 40, 0.22);
+}
+
+.ball-window[data-mode='paused'] .ball {
+  background: var(--status-hold, #e0a100);
+}
+
+.ball-window[data-mode='paused'] .ball:focus-visible {
+  box-shadow:
+    0 0 0 2px #ffffff,
+    0 0 0 4px var(--status-hold, #e0a100),
     0 2px 8px rgba(16, 24, 40, 0.22);
 }
 
@@ -833,29 +863,34 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.pause-button {
+.action-button {
   flex: 0 0 auto;
   margin-top: auto;
   height: 32px;
   border: 0;
   border-radius: 8px;
-  background: var(--status-hold, #e0a100);
-  color: var(--ink, #1f2329);
+  background: var(--status-doing, #2d7ff9);
+  color: #ffffff;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
 }
 
-.pause-button:hover:not(:disabled) {
+.action-button--pause {
+  background: var(--status-hold, #e0a100);
+  color: var(--ink, #1f2329);
+}
+
+.action-button:hover:not(:disabled) {
   filter: brightness(0.96);
 }
 
-.pause-button:focus-visible {
+.action-button:focus-visible {
   outline: 2px solid var(--ink, #1f2329);
   outline-offset: 2px;
 }
 
-.pause-button:disabled {
+.action-button:disabled {
   cursor: default;
   opacity: 0.6;
 }

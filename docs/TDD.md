@@ -108,17 +108,17 @@ src-tauri/
   capabilities/default.json  # main + ball 的窗口/事件/autostart 权限
 src/desktop/
   tauri.ts                   # 动态导入 @tauri-apps/api 的窗口/事件/IPC 封装
-  ballState.ts               # 活动记录 → 悬浮球状态、冻结耗时、提示文案
-  visibility.ts              # 显示规则：active && !(visible && focused && !minimized)
+  ballState.ts               # 活动/暂停/空闲悬浮球状态、冻结耗时、提示文案
+  visibility.ts              # 显示规则：!(manualHidden) && (active || paused) && !(visible && focused && !minimized)
   ballGeometry.ts            # 物理像素 bounds、scaleFactor、clamp、位置存取
   DesktopBallBridge.vue      # 主窗口桥接（仅 Tauri 挂载，跨路由常驻）
   BallWindow.vue             # 悬浮球窗口（?window=ball）
 ```
 
-- 主窗口 `main` 在 Rust `setup` 中创建，支持 `--autostart` 隐藏启动；关闭只隐藏到托盘，仅托盘「退出」真正退出；`single-instance` 再次启动唤起主窗口；release 首次运行默认启用自启。
-- 悬浮球 `ball` 为 64×64 逻辑像素无边框透明置顶窗口，跳过任务栏；点击展开为 260×150 卡片，卡片打开时冻结已记录时长，只提供「暂停」。
-- `DesktopBallBridge` 在主窗口启动后初始化 auth、监听焦点/移动/缩放/可见性/球请求事件，并在 60 秒轮询、聚焦、可见性恢复、球点击时刷新活动记录。主→球事件 `ball-state` / `ball-notice`，球→主事件 `ball-request-state` / `ball-pause`。
-- 球显示规则由 `visibility.ts` 纯函数统一判断；暂停走主窗口 `sessionStore.pause()`，成功后隐藏，失败提示并刷新以纠正跨设备陈旧状态。
+- 主窗口 `main` 在 Rust `setup` 中创建，支持 `--autostart` 隐藏启动；关闭只隐藏到托盘，仅托盘「退出」真正退出；`single-instance` 再次启动唤起主窗口；release 首次运行默认启用自启；托盘「显示悬浮球」勾选项（默认勾选）持久化到应用配置目录 `ball-visibility` 文件，启动时同步勾选状态，取消勾选立即隐藏球窗并压制桥接显示请求，重新勾选仅恢复自动规则。
+- 悬浮球 `ball` 为 64×64 逻辑像素无边框透明置顶窗口，跳过任务栏；活动态蓝色、暂停态黄色，静止态无动画。点击展开为 260×150 卡片：活动态显示「暂停」，打开时冻结已记录时长；暂停后卡片保持展开并切换为暂停态（标题保留、按钮「开始」、时长冻结为刚结束记录的实际时长），点击「开始」在同一任务上恢复记录；不提供打开主界面。
+- `DesktopBallBridge` 在主窗口启动后初始化 auth、监听焦点/移动/缩放/可见性/球请求/暂停/开始事件，并在 60 秒轮询、聚焦、可见性恢复、球点击时刷新活动记录与暂停任务有效性。`ball-state` 载荷含 `mode: 'idle' | 'active' | 'paused'`、`taskId`、`taskTitle`、`startedAt`、`endedAt`、`elapsedMs`、`serverOffsetMs`；主→球事件 `ball-state` / `ball-notice`，球→主事件 `ball-request-state` / `ball-pause` / `ball-resume`。桥接启动时调用 `is_ball_visibility_enabled` 初始化手动偏好并监听 `ball-visibility-preference`，偏好变化后强制重同步 `set_ball_visible`；Rust 侧 `set_ball_visible` 在手动隐藏时忽略 `visible: true`。
+- 球显示规则由 `visibility.ts` 纯函数统一判断；暂停走主窗口 `sessionStore.pause()`（RPC 语义不变），成功后进入暂停态并保持显示，失败提示并刷新以纠正跨设备陈旧状态；「开始」经 `sessionStore.start({ id, title })` 恢复同一任务。暂停态仅保存在主窗口桥接内存中（主界面暂停也会被跟踪），主界面开始其他任务、任务完成/删除/置为待处理或出现活动记录时清除；服务端刷新校验任务未删除且状态为 `on_hold`/`in_progress`，否则清除；应用重启后不恢复暂停态。
 - 不使用 Realtime；两端共享同一 Supabase 账号会话。Windows 下 WebView2 忽略 `BackgroundThrottlingPolicy::Disabled`，主窗口隐藏时轮询可能被节流，但事件处理与暂停不依赖定时器。
 - 窗口位置、尺寸与 clamp 以物理像素计算并保存到 localStorage，按目标显示器 `scaleFactor` 换算逻辑尺寸，支持混合 DPI 多显示器；Windows 下用 `SW_SHOWNOACTIVATE` 显示悬浮球，不抢占前台焦点。
 - 球窗口透明边角未实现 click-through；无到点提醒、系统通知与空闲检测。
@@ -712,7 +712,7 @@ idle → saving → saved
 - `utils/export/csv.ts`：引号、逗号、换行、BOM、拆分行同 ID。
 - `utils/export/markdown.ts`：空数据、特殊字符、任务排序。
 - 错误码映射。
-- 桌面端：`ballState`（状态映射、标题回退、冻结耗时）、`visibility`（显示规则）、`ballGeometry`（物理像素 bounds、混合 DPI/多显示器 clamp、位置存储）、`DesktopBallBridge`（启动初始化、事件、暂停、失败后刷新）、`BallWindow`（卡片展开/收起、拖动阈值、冻结耗时、高 DPI 尺寸）。
+- 桌面端：`ballState`（活动/暂停/空闲映射、标题回退、冻结耗时、状态相等比较）、`visibility`（活动/暂停/空闲显示规则）、`ballGeometry`（物理像素 bounds、混合 DPI/多显示器 clamp、位置存储）、`DesktopBallBridge`（启动初始化、事件、暂停→暂停态→开始、主界面暂停跟踪、恢复校验、失败后刷新）、`BallWindow`（卡片展开/收起、暂停/开始按钮切换、暂停态冻结耗时、拖动阈值、高 DPI 尺寸）。
 
 ### 11.2 集成测试（真实 `mindmap-dev`）
 
@@ -769,8 +769,8 @@ idle → saving → saved
 - 前置条件：Node.js 24+、Rust 工具链（`rustc`/`cargo` 在 PATH；Git Bash 下可 `export PATH="$HOME/.cargo/bin:$PATH"`）、Visual Studio Build Tools（C++ 桌面开发）与 WebView2 Runtime。
 - 开发：`npm run desktop:dev`（Tauri CLI 自动执行 `npm run dev`）；前端构建：`npm run desktop:build`（先 `npm run build` 再编译 release）。
 - 打包：Windows NSIS，`installMode: currentUser`，产物在 `src-tauri/target/release/bundle/nsis/`；未签名。前端环境变量在构建时从 `.env.local` 注入，必须包含 `VITE_SUPABASE_URL` 与 `VITE_SUPABASE_ANON_KEY`。
-- 运行行为：主窗口关闭到托盘；托盘「打开 MindMap」显示并聚焦；「退出」结束进程；单实例；release 首次启动启用开机自启（注册当前 exe + `--autostart`），debug 构建跳过；带 `--autostart` 启动时主窗口隐藏。
-- 测试：桌面端逻辑用 Vitest 单测（`tests/unit/desktop-*.spec.ts`、`tests/unit/ball-window.spec.ts`，jsdom 下不加载 Tauri API）；原生托盘/自启/拖动/焦点等需手工验收。`eslint.config.js` 忽略 `src-tauri/target` 与 `src-tauri/gen`。
+- 运行行为：主窗口关闭到托盘；托盘「打开 MindMap」显示并聚焦；「显示悬浮球」勾选项控制手动隐藏并持久化到应用配置目录 `ball-visibility`；「退出」结束进程；单实例；release 首次启动启用开机自启（注册当前 exe + `--autostart`），debug 构建跳过；带 `--autostart` 启动时主窗口隐藏。
+- 测试：桌面端逻辑用 Vitest 单测（`tests/unit/desktop-*.spec.ts`、`tests/unit/ball-window.spec.ts`，jsdom 下不加载 Tauri API），Rust 单测覆盖托盘偏好存取与手动隐藏优先级；原生托盘/自启/拖动/焦点等需手工验收。`eslint.config.js` 忽略 `src-tauri/target` 与 `src-tauri/gen`。
 
 ---
 

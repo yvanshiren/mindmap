@@ -1,21 +1,33 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
-import { buildBallState, type BallPausePayload, type BallState } from '@/desktop/ballState'
+import {
+  BALL_FALLBACK_TITLE,
+  buildBallState,
+  buildPausedBallState,
+  isResumableTaskStatus,
+  normalizeTaskTitle,
+  type BallPausePayload,
+  type BallResumePayload,
+  type BallState,
+} from '@/desktop/ballState'
 import {
   emitBallNotice,
   emitBallState,
+  getBallVisibilityEnabled,
   getMainWindowState,
   invokeSetBallVisible,
   listenBallPause,
   listenBallRequestState,
+  listenBallResume,
+  listenBallVisibilityPreference,
   listenMainWindowVisibility,
   onMainWindowFocusChanged,
   onMainWindowResized,
   type Unlisten,
 } from '@/desktop/tauri'
 import { shouldShowBall } from '@/desktop/visibility'
-import { getTaskTitle } from '@/services/tasks'
+import { getTaskBallInfo, getTaskTitle } from '@/services/tasks'
 import { getActiveSession } from '@/services/workSessions'
 import { useAuthStore } from '@/stores/auth'
 import { useSessionStore } from '@/stores/session'
@@ -25,6 +37,16 @@ import type { WorkSession } from '@/types/domain'
 const POLL_INTERVAL_MS = 60_000
 const REFRESH_MIN_INTERVAL_MS = 1000
 const POLL_MIN_INTERVAL_MS = 5000
+
+interface TrackedPausedTask {
+  taskId: string
+  taskTitle: string
+  startedAt: string | null
+  endedAt: string | null
+  elapsedMs: number
+  serverOffsetMs: number
+  mapId: string | null
+}
 
 const auth = useAuthStore()
 const session = useSessionStore()
@@ -50,13 +72,46 @@ let mainFocused = true
 let mainMinimized = false
 let flagsQuerySeq = 0
 
+let manualHidden = false
+let preferenceSeq = 0
 let lastBallVisible = false
 let lastBallState: BallState | null = null
 let lastEmittedKey = ''
 let visibilityRunning = false
 let visibilityDesired: boolean | null = null
+let visibilityForceSync = false
+
+let trackedPaused: TrackedPausedTask | null = null
+let consumedPausedKey: string | null = null
+let actionInFlight: 'pause' | 'resume' | null = null
+const pausedTaskId = ref<string | null>(null)
 
 const titleCache = new Map<string, string>()
+
+function setTrackedPaused(next: TrackedPausedTask | null): void {
+  trackedPaused = next
+  pausedTaskId.value = next?.taskId ?? null
+}
+
+function clearTrackedPaused(): void {
+  if (!trackedPaused) {
+    return
+  }
+  setTrackedPaused(null)
+}
+
+function sessionElapsedMs(ended: WorkSession): number {
+  const started = Date.parse(ended.startedAt)
+  const endedAt = ended.endedAt ? Date.parse(ended.endedAt) : Number.NaN
+  if (!Number.isFinite(started) || !Number.isFinite(endedAt)) {
+    return 0
+  }
+  return Math.max(0, endedAt - started)
+}
+
+function pausedSessionKey(ended: WorkSession): string {
+  return `${ended.id}|${ended.taskId}|${ended.startedAt}|${ended.endedAt ?? ''}`
+}
 
 function localTaskTitle(taskId: string): string | null {
   const treeTitle = tasks.taskById(taskId)?.title
@@ -71,6 +126,10 @@ function localTaskTitle(taskId: string): string | null {
     }
   }
   return null
+}
+
+function knownTaskTitle(taskId: string): string | null {
+  return localTaskTitle(taskId) ?? titleCache.get(taskId) ?? null
 }
 
 async function resolveTaskTitle(taskId: string): Promise<string | null> {
@@ -119,11 +178,144 @@ function sameWorkSession(a: WorkSession | null, b: WorkSession | null): boolean 
   )
 }
 
-function currentActiveForVisibility(): boolean {
-  if (session.loading && lastBallState) {
-    return lastBallState.active
+function validateTrackedPausedLocally(): boolean {
+  const paused = trackedPaused
+  if (!paused) {
+    return false
   }
-  return session.activeSession !== null
+  if (session.activeSession) {
+    clearTrackedPaused()
+    return true
+  }
+
+  const task = tasks.taskById(paused.taskId)
+  if (task) {
+    if (!isResumableTaskStatus(task.status)) {
+      clearTrackedPaused()
+      return true
+    }
+    const title = normalizeTaskTitle(task.title)
+    if (title !== paused.taskTitle || task.mapId !== paused.mapId) {
+      setTrackedPaused({ ...paused, taskTitle: title, mapId: task.mapId })
+      return true
+    }
+    return false
+  }
+
+  // Only infer deletion when we know the task belongs to the loaded map.
+  if (paused.mapId && tasks.tree && tasks.currentMapId === paused.mapId) {
+    clearTrackedPaused()
+    return true
+  }
+  return false
+}
+
+async function refreshPausedTitle(taskId: string): Promise<void> {
+  const title = await resolveTaskTitle(taskId)
+  if (disposed || !title || trackedPaused?.taskId !== taskId) {
+    return
+  }
+  if (trackedPaused.taskTitle !== normalizeTaskTitle(title)) {
+    setTrackedPaused({ ...trackedPaused, taskTitle: normalizeTaskTitle(title) })
+    await requestStateSync()
+  }
+}
+
+function trackPausedFromEnded(
+  taskId: string,
+  ended: WorkSession,
+  title: string | null,
+  mapId?: string | null,
+): void {
+  const task = tasks.taskById(taskId)
+  const candidates = [
+    title,
+    trackedPaused?.taskId === taskId ? trackedPaused.taskTitle : null,
+    knownTaskTitle(taskId),
+  ]
+  const realTitle = candidates.find(
+    (candidate) =>
+      typeof candidate === 'string' &&
+      candidate.trim() &&
+      normalizeTaskTitle(candidate) !== BALL_FALLBACK_TITLE,
+  )
+  const resolvedTitle = realTitle ?? candidates.find((candidate) => typeof candidate === 'string')
+  setTrackedPaused({
+    taskId,
+    taskTitle: normalizeTaskTitle(resolvedTitle),
+    startedAt: ended.startedAt,
+    endedAt: ended.endedAt,
+    elapsedMs: sessionElapsedMs(ended),
+    serverOffsetMs: session.serverOffsetMs,
+    mapId: mapId ?? task?.mapId ?? null,
+  })
+  consumedPausedKey = pausedSessionKey(ended)
+}
+
+function adoptStorePausedIfNeeded(): boolean {
+  if (session.activeSession || session.loading) {
+    return false
+  }
+  const ended = session.lastEndedSession
+  if (!ended || !ended.taskId) {
+    return false
+  }
+  const key = pausedSessionKey(ended)
+  if (key === consumedPausedKey) {
+    return false
+  }
+  consumedPausedKey = key
+  const localTask = tasks.taskById(ended.taskId)
+  const title = knownTaskTitle(ended.taskId)
+  const paused: TrackedPausedTask = {
+    taskId: ended.taskId,
+    taskTitle: normalizeTaskTitle(title),
+    startedAt: ended.startedAt,
+    endedAt: ended.endedAt,
+    elapsedMs: sessionElapsedMs(ended),
+    serverOffsetMs: session.serverOffsetMs,
+    mapId: localTask?.mapId ?? null,
+  }
+  setTrackedPaused(paused)
+  if (!title) {
+    void refreshPausedTitle(ended.taskId)
+  }
+  return true
+}
+
+async function validatePausedOnServer(paused: TrackedPausedTask): Promise<void> {
+  try {
+    const info = await getTaskBallInfo(paused.taskId)
+    if (disposed || trackedPaused?.taskId !== paused.taskId) {
+      return
+    }
+    if (!info || !isResumableTaskStatus(info.status)) {
+      clearTrackedPaused()
+      return
+    }
+    const title = normalizeTaskTitle(info.title)
+    if (title !== trackedPaused.taskTitle || info.mapId !== trackedPaused.mapId) {
+      setTrackedPaused({ ...trackedPaused, taskTitle: title, mapId: info.mapId })
+    }
+  } catch {
+    // Network failures keep the paused state; the next refresh retries.
+  }
+}
+
+function currentBallModeForVisibility(): { active: boolean; paused: boolean } {
+  if (
+    (session.loading || actionInFlight === 'pause' || actionInFlight === 'resume') &&
+    lastBallState
+  ) {
+    return {
+      active: lastBallState.mode === 'active',
+      paused: lastBallState.mode === 'paused',
+    }
+  }
+  if (session.activeSession) {
+    return { active: true, paused: false }
+  }
+  return { active: false, paused: trackedPaused !== null }
 }
 
 function ensureVisibilityLoop(): void {
@@ -135,10 +327,15 @@ function ensureVisibilityLoop(): void {
     try {
       while (!disposed) {
         const target = visibilityDesired
-        if (target === null || target === lastBallVisible) {
+        if (target === null) {
+          break
+        }
+        const force = visibilityForceSync
+        if (target === lastBallVisible && !force) {
           break
         }
         visibilityDesired = null
+        visibilityForceSync = false
         try {
           await invokeSetBallVisible(target)
           lastBallVisible = target
@@ -148,7 +345,11 @@ function ensureVisibilityLoop(): void {
       }
     } finally {
       visibilityRunning = false
-      if (!disposed && visibilityDesired !== null && visibilityDesired !== lastBallVisible) {
+      if (
+        !disposed &&
+        visibilityDesired !== null &&
+        (visibilityDesired !== lastBallVisible || visibilityForceSync)
+      ) {
         ensureVisibilityLoop()
       }
     }
@@ -159,13 +360,49 @@ function applyBallVisibility(): void {
   if (disposed) {
     return
   }
+  const { active, paused } = currentBallModeForVisibility()
   visibilityDesired = shouldShowBall({
-    active: currentActiveForVisibility(),
+    active,
+    paused,
+    manualHidden,
     mainVisible,
     mainFocused,
     mainMinimized,
   })
   ensureVisibilityLoop()
+}
+
+function applyBallVisibilityPreference(enabled: boolean): void {
+  const nextHidden = !enabled
+  if (manualHidden === nextHidden) {
+    return
+  }
+  manualHidden = nextHidden
+  // The Rust tray toggle may have hidden or allowed the ball independently of
+  // the last visibility request sent by this bridge, so force a fresh sync.
+  visibilityForceSync = true
+  applyBallVisibility()
+}
+
+async function refreshBallVisibilityPreference(): Promise<void> {
+  const seq = ++preferenceSeq
+  try {
+    const enabled = await getBallVisibilityEnabled()
+    if (disposed || seq !== preferenceSeq) {
+      return
+    }
+    applyBallVisibilityPreference(enabled)
+  } catch {
+    // Keep automatic visibility when the preference cannot be read.
+  }
+}
+
+function handleBallVisibilityPreference(enabled: boolean): void {
+  if (disposed) {
+    return
+  }
+  preferenceSeq += 1
+  applyBallVisibilityPreference(enabled)
 }
 
 async function computeAndPublishState(): Promise<void> {
@@ -177,6 +414,9 @@ async function computeAndPublishState(): Promise<void> {
   let title: string | null = null
 
   if (snapshot) {
+    if (trackedPaused) {
+      clearTrackedPaused()
+    }
     if (titleRefreshPending) {
       titleCache.delete(snapshot.taskId)
       titleRefreshPending = false
@@ -191,13 +431,45 @@ async function computeAndPublishState(): Promise<void> {
     }
   } else {
     titleRefreshPending = false
+    if (!actionInFlight) {
+      adoptStorePausedIfNeeded()
+    }
+    if (actionInFlight === 'pause' && !trackedPaused) {
+      // Pause is still settling; keep the active card/ball until it resolves.
+      return
+    }
+    validateTrackedPausedLocally()
   }
 
-  const nextState = buildBallState({
-    session: snapshot,
-    title,
-    serverOffsetMs: session.serverOffsetMs,
-  })
+  let nextState: BallState
+  if (snapshot) {
+    nextState = buildBallState({
+      session: snapshot,
+      title,
+      serverOffsetMs: session.serverOffsetMs,
+    })
+  } else if (trackedPaused) {
+    const paused = trackedPaused
+    const localTitle = localTaskTitle(paused.taskId)
+    const pausedTitle = localTitle ?? paused.taskTitle
+    if (pausedTitle !== paused.taskTitle) {
+      setTrackedPaused({ ...paused, taskTitle: pausedTitle })
+    }
+    nextState = buildPausedBallState({
+      taskId: paused.taskId,
+      title: pausedTitle,
+      startedAt: paused.startedAt,
+      endedAt: paused.endedAt,
+      elapsedMs: paused.elapsedMs,
+      serverOffsetMs: paused.serverOffsetMs,
+    })
+  } else {
+    nextState = buildBallState({
+      session: null,
+      title: null,
+      serverOffsetMs: session.serverOffsetMs,
+    })
+  }
   lastBallState = nextState
 
   const key = JSON.stringify(nextState)
@@ -248,6 +520,7 @@ async function refreshActiveSession(
     return
   }
   if (!auth.session) {
+    clearTrackedPaused()
     await requestStateSync()
     return
   }
@@ -287,6 +560,20 @@ async function refreshActiveSession(
         }
         if (!sameWorkSession(fetched, session.activeSession)) {
           await session.refreshActive()
+        }
+      }
+      if (disposed || session.loading) {
+        return
+      }
+      if (session.activeSession) {
+        if (trackedPaused) {
+          clearTrackedPaused()
+        }
+      } else {
+        adoptStorePausedIfNeeded()
+        validateTrackedPausedLocally()
+        if (trackedPaused) {
+          await validatePausedOnServer(trackedPaused)
         }
       }
     } catch {
@@ -374,6 +661,13 @@ function pauseTaskIdFromPayload(payload: BallPausePayload | null): string | null
   return session.activeSession?.taskId ?? null
 }
 
+function resumeTaskIdFromPayload(payload: BallResumePayload | null): string | null {
+  if (payload && typeof payload.taskId === 'string' && payload.taskId.trim()) {
+    return payload.taskId
+  }
+  return trackedPaused?.taskId ?? null
+}
+
 async function handleBallRequestState(): Promise<void> {
   await startupPromise
   if (disposed) {
@@ -416,6 +710,10 @@ async function handleBallPause(payload: BallPausePayload | null): Promise<void> 
     await sendBallNotice('正在处理中，请稍后重试')
     return
   }
+  if (!session.activeSession && trackedPaused) {
+    await requestStateSync(true)
+    return
+  }
 
   const expectedTaskId = pauseTaskIdFromPayload(payload)
   if (!expectedTaskId) {
@@ -423,12 +721,33 @@ async function handleBallPause(payload: BallPausePayload | null): Promise<void> 
     return
   }
 
-  const result = await session.pause(expectedTaskId)
+  const beforeSession = session.activeSession
+  const beforeTitle =
+    (beforeSession && beforeSession.taskId === expectedTaskId
+      ? lastBallState?.mode === 'active' && lastBallState.taskId === expectedTaskId
+        ? lastBallState.taskTitle
+        : null
+      : null) ?? knownTaskTitle(expectedTaskId)
+  const beforeMapId = tasks.taskById(expectedTaskId)?.mapId ?? null
+
+  actionInFlight = 'pause'
+  let result
+  try {
+    result = await session.pause(expectedTaskId)
+  } finally {
+    actionInFlight = null
+  }
   if (disposed) {
     return
   }
 
   if (result.ok) {
+    const ended = result.session ?? session.lastEndedSession
+    if (ended && ended.taskId) {
+      trackPausedFromEnded(ended.taskId, ended, beforeTitle, beforeMapId)
+    } else {
+      clearTrackedPaused()
+    }
     await requestStateSync()
     applyBallVisibility()
     return
@@ -439,6 +758,107 @@ async function handleBallPause(payload: BallPausePayload | null): Promise<void> 
   // active session; refresh so the ball does not keep showing stale state.
   await refreshActiveSession({ minIntervalMs: 0, invalidateTitle: true })
   applyBallVisibility()
+}
+
+async function handleBallResume(payload: BallResumePayload | null): Promise<void> {
+  await startupPromise
+  if (disposed) {
+    return
+  }
+  if (!auth.session) {
+    await sendBallNotice('登录已失效，请重新登录')
+    await requestStateSync(true)
+    return
+  }
+  if (refreshInFlight) {
+    await refreshInFlight
+    if (disposed) {
+      return
+    }
+  }
+  if (session.loading) {
+    await sendBallNotice('正在处理中，请稍后重试')
+    return
+  }
+
+  const expectedTaskId = resumeTaskIdFromPayload(payload)
+  if (!expectedTaskId) {
+    await requestStateSync(true)
+    return
+  }
+
+  if (session.activeSession) {
+    // An active session always wins over a lingering paused state.
+    if (trackedPaused) {
+      clearTrackedPaused()
+    }
+    await requestStateSync(true)
+    applyBallVisibility()
+    return
+  }
+
+  if (!trackedPaused || trackedPaused.taskId !== expectedTaskId) {
+    await requestStateSync(true)
+    applyBallVisibility()
+    return
+  }
+
+  validateTrackedPausedLocally()
+  if (!trackedPaused) {
+    await requestStateSync(true)
+    applyBallVisibility()
+    return
+  }
+
+  const paused = trackedPaused
+  const title =
+    paused.taskTitle && paused.taskTitle !== BALL_FALLBACK_TITLE
+      ? paused.taskTitle
+      : await resolveTaskTitle(expectedTaskId)
+  if (disposed) {
+    return
+  }
+  if (!trackedPaused || trackedPaused.taskId !== expectedTaskId) {
+    await requestStateSync(true)
+    return
+  }
+
+  actionInFlight = 'resume'
+  let result
+  try {
+    result = await session.start({ id: expectedTaskId, title })
+  } finally {
+    actionInFlight = null
+  }
+  if (disposed) {
+    return
+  }
+
+  if (result.ok) {
+    clearTrackedPaused()
+    await requestStateSync()
+    applyBallVisibility()
+    return
+  }
+
+  await sendBallNotice(result.error ?? '开始失败，请稍后重试')
+  await refreshActiveSession({ minIntervalMs: 0, invalidateTitle: true })
+  applyBallVisibility()
+}
+
+async function reconcileStoreState(): Promise<void> {
+  if (disposed || session.loading) {
+    return
+  }
+  if (session.activeSession) {
+    if (trackedPaused) {
+      clearTrackedPaused()
+    }
+  } else {
+    adoptStorePausedIfNeeded()
+    validateTrackedPausedLocally()
+  }
+  await requestStateSync()
 }
 
 async function setupMainListeners(): Promise<void> {
@@ -462,6 +882,11 @@ async function setupMainListeners(): Promise<void> {
       }),
     ),
     register(
+      listenBallVisibilityPreference((enabled) => {
+        handleBallVisibilityPreference(enabled)
+      }),
+    ),
+    register(
       listenBallRequestState(() => {
         void handleBallRequestState()
       }),
@@ -469,6 +894,11 @@ async function setupMainListeners(): Promise<void> {
     register(
       listenBallPause((payload) => {
         void handleBallPause(payload)
+      }),
+    ),
+    register(
+      listenBallResume((payload) => {
+        void handleBallResume(payload)
       }),
     ),
     register(
@@ -516,6 +946,10 @@ function start(): void {
       if (disposed) {
         return
       }
+      await refreshBallVisibilityPreference()
+      if (disposed) {
+        return
+      }
       await auth.init()
       if (disposed) {
         return
@@ -540,12 +974,22 @@ function start(): void {
 watch(
   () => {
     const activeSession = session.activeSession
+    const ended = session.lastEndedSession
+    const pausedId = pausedTaskId.value
+    const pausedTask = pausedId ? tasks.taskById(pausedId) : null
     return [
       activeSession?.id ?? null,
       activeSession?.taskId ?? null,
       activeSession?.startedAt ?? null,
       session.loading,
       activeSession ? localTaskTitle(activeSession.taskId) : null,
+      ended ? pausedSessionKey(ended) : null,
+      pausedId,
+      pausedTask?.status ?? null,
+      pausedTask?.title ?? null,
+      pausedTask ? 1 : 0,
+      tasks.currentMapId,
+      tasks.tree ? 1 : 0,
     ] as const
   },
   () => {
@@ -555,7 +999,7 @@ watch(
     if (session.loading || refreshInFlight) {
       return
     }
-    void requestStateSync()
+    void reconcileStoreState()
   },
 )
 
@@ -566,6 +1010,8 @@ watch(
       return
     }
     titleCache.clear()
+    consumedPausedKey = null
+    clearTrackedPaused()
     if (!started || !startupComplete || disposed) {
       return
     }

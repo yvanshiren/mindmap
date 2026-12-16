@@ -12,6 +12,10 @@ const isBallWindow = new URLSearchParams(window.location.search).get('window') =
 if (isBallWindow) {
   document.documentElement.style.background = 'transparent'
   document.body.style.background = 'transparent'
+  const appRoot = document.getElementById('app')
+  if (appRoot) {
+    appRoot.style.background = 'transparent'
+  }
   document.body.style.minWidth = '0'
   document.body.style.overflow = 'hidden'
 

@@ -1,4 +1,9 @@
-import type { BallNotice, BallPausePayload, BallState } from '@/desktop/ballState'
+import type {
+  BallNotice,
+  BallPausePayload,
+  BallResumePayload,
+  BallState,
+} from '@/desktop/ballState'
 
 export type Unlisten = () => void
 
@@ -67,6 +72,12 @@ export async function invokeSetBallVisible(visible: boolean): Promise<void> {
   await invoke('set_ball_visible', { visible })
 }
 
+export async function getBallVisibilityEnabled(): Promise<boolean> {
+  const { invoke } = await loadCore()
+  const enabled = await invoke<boolean>('is_ball_visibility_enabled')
+  return enabled === true
+}
+
 // Events emitted by the main window to the ball window
 
 export async function emitBallState(state: BallState): Promise<void> {
@@ -91,6 +102,11 @@ export async function emitBallPause(taskId: string | null): Promise<void> {
   await emitTo('main', 'ball-pause', { taskId } satisfies BallPausePayload)
 }
 
+export async function emitBallResume(taskId: string | null): Promise<void> {
+  const { emitTo } = await loadEvent()
+  await emitTo('main', 'ball-resume', { taskId } satisfies BallResumePayload)
+}
+
 // Main window listeners
 
 export async function listenMainWindowVisibility(
@@ -98,6 +114,15 @@ export async function listenMainWindowVisibility(
 ): Promise<Unlisten> {
   const { listen } = await loadEvent()
   return listen<boolean>('main-window-visibility', (event) => {
+    handler(event.payload === true)
+  })
+}
+
+export async function listenBallVisibilityPreference(
+  handler: (enabled: boolean) => void,
+): Promise<Unlisten> {
+  const { listen } = await loadEvent()
+  return listen<boolean>('ball-visibility-preference', (event) => {
     handler(event.payload === true)
   })
 }
@@ -114,6 +139,15 @@ export async function listenBallPause(
 ): Promise<Unlisten> {
   const { listen } = await loadEvent()
   return listen<BallPausePayload | null>('ball-pause', (event) => {
+    handler(event.payload ?? null)
+  })
+}
+
+export async function listenBallResume(
+  handler: (payload: BallResumePayload | null) => void,
+): Promise<Unlisten> {
+  const { listen } = await loadEvent()
+  return listen<BallResumePayload | null>('ball-resume', (event) => {
     handler(event.payload ?? null)
   })
 }

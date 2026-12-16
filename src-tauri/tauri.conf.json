@@ -20,6 +20,8 @@
         "minHeight": 480,
         "center": true,
         "resizable": true,
+        "transparent": true,
+        "backgroundColor": "#f6f7f8",
         "visible": true,
         "create": false
       }

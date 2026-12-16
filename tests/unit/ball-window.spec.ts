@@ -28,6 +28,7 @@ const tauri = vi.hoisted(() => {
     handlers,
     emitBallPause: vi.fn(async () => {}),
     emitBallRequestState: vi.fn(async () => {}),
+    emitBallResume: vi.fn(async () => {}),
     listenBallState: vi.fn(async (handler: (state: BallState) => void) => {
       handlers.state = handler
       return () => {
@@ -67,6 +68,7 @@ const tauri = vi.hoisted(() => {
 vi.mock('@/desktop/tauri', () => ({
   emitBallPause: tauri.emitBallPause,
   emitBallRequestState: tauri.emitBallRequestState,
+  emitBallResume: tauri.emitBallResume,
   getBallMonitors: tauri.getBallMonitors,
   getBallWindowGeometry: tauri.getBallWindowGeometry,
   listenBallNotice: tauri.listenBallNotice,
@@ -80,10 +82,13 @@ vi.mock('@/desktop/tauri', () => ({
 const wrappers: VueWrapper[] = []
 
 const baseState: BallState = {
+  mode: 'active',
   active: true,
   taskId: 'task-1',
   taskTitle: '写周报',
   startedAt: '2026-12-16T01:00:00.000Z',
+  endedAt: null,
+  elapsedMs: null,
   serverOffsetMs: 0,
 }
 
@@ -160,6 +165,7 @@ beforeEach(() => {
   tauri.startBallWindowDrag.mockResolvedValue(undefined)
   tauri.emitBallPause.mockResolvedValue(undefined)
   tauri.emitBallRequestState.mockResolvedValue(undefined)
+  tauri.emitBallResume.mockResolvedValue(undefined)
 })
 
 afterEach(() => {
@@ -474,5 +480,161 @@ describe('BallWindow', () => {
       { x: 1792, y: 952 },
       { width: 128, height: 128 },
     )
+  })
+
+  it('keeps the card open after pause, switches to 开始, freezes elapsed, and resumes the same task', async () => {
+    let now = Date.parse('2026-12-16T01:05:00.000Z')
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const wrapper = await mountBall()
+    await pushState(wrapper)
+
+    await clickBall(wrapper)
+    expect(wrapper.get('[data-testid="ball-elapsed"]').text()).toBe('5 分钟')
+    const action = wrapper.get('[data-testid="ball-pause"]')
+    expect(action.text()).toBe('暂停')
+    expect(action.attributes('data-action')).toBe('pause')
+    expect(wrapper.get('[data-testid="ball-window"]').attributes('data-mode')).toBe('active')
+
+    await action.trigger('click')
+    expect(tauri.emitBallPause).toHaveBeenCalledWith('task-1')
+    expect(action.attributes('disabled')).toBeDefined()
+
+    const pausedState: Partial<BallState> = {
+      mode: 'paused',
+      active: false,
+      taskId: 'task-1',
+      taskTitle: '写周报',
+      startedAt: baseState.startedAt,
+      endedAt: '2026-12-16T01:05:00.000Z',
+      elapsedMs: 5 * 60_000,
+      serverOffsetMs: 0,
+    }
+    await pushState(wrapper, pausedState)
+    const card = wrapper.get('[data-testid="ball-card"]')
+    expect(card.exists()).toBe(true)
+    expect(wrapper.get('[data-testid="ball-title"]').text()).toBe('写周报')
+    expect(wrapper.get('[data-testid="ball-elapsed"]').text()).toBe('5 分钟')
+    expect(action.text()).toBe('开始')
+    expect(action.attributes('data-action')).toBe('resume')
+    expect(action.attributes('disabled')).toBeUndefined()
+    expect(wrapper.get('[data-testid="ball-window"]').attributes('data-mode')).toBe('paused')
+
+    // No ticking: paused elapsed stays frozen even as the clock advances.
+    now = Date.parse('2026-12-16T01:30:00.000Z')
+    await settle()
+    expect(wrapper.get('[data-testid="ball-elapsed"]').text()).toBe('5 分钟')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await waitForCollapsed(wrapper)
+    const windowEl = wrapper.get('[data-testid="ball-window"]')
+    expect(windowEl.attributes('data-mode')).toBe('paused')
+    expect(windowEl.classes()).toContain('ball-window--paused')
+    expect(wrapper.get('[data-testid="ball"]').attributes('title')).toBe('已暂停 · 写周报')
+
+    await clickBall(wrapper)
+    expect(wrapper.get('[data-testid="ball-elapsed"]').text()).toBe('5 分钟')
+    expect(wrapper.get('[data-testid="ball-pause"]').text()).toBe('开始')
+
+    await wrapper.get('[data-testid="ball-pause"]').trigger('click')
+    expect(tauri.emitBallResume).toHaveBeenCalledWith('task-1')
+    expect(wrapper.get('[data-testid="ball-pause"]').attributes('disabled')).toBeDefined()
+
+    const restartedAt = '2026-12-16T01:30:00.000Z'
+    now = Date.parse('2026-12-16T01:31:00.000Z')
+    await pushState(wrapper, {
+      mode: 'active',
+      active: true,
+      taskId: 'task-1',
+      taskTitle: '写周报',
+      startedAt: restartedAt,
+      endedAt: null,
+      elapsedMs: null,
+      serverOffsetMs: 0,
+    })
+    expect(wrapper.find('[data-testid="ball-card"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="ball-pause"]').text()).toBe('暂停')
+    expect(wrapper.get('[data-testid="ball-pause"]').attributes('data-action')).toBe('pause')
+    expect(wrapper.get('[data-testid="ball-elapsed"]').text()).toBe('1 分钟')
+    expect(wrapper.get('[data-testid="ball-window"]').attributes('data-mode')).toBe('active')
+  })
+
+  it('shows 开始 and the frozen elapsed when a paused state is opened from the collapsed ball', async () => {
+    let now = Date.parse('2026-12-16T02:00:00.000Z')
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    const wrapper = await mountBall()
+    await pushState(wrapper, {
+      mode: 'paused',
+      active: false,
+      taskId: 'task-1',
+      taskTitle: '写周报',
+      startedAt: baseState.startedAt,
+      endedAt: '2026-12-16T01:12:00.000Z',
+      elapsedMs: 12 * 60_000,
+      serverOffsetMs: 0,
+    })
+
+    expect(wrapper.find('[data-testid="ball-card"]').exists()).toBe(false)
+    const ball = wrapper.get('[data-testid="ball"]')
+    expect(ball.attributes('title')).toBe('已暂停 · 写周报')
+    expect(wrapper.get('[data-testid="ball-window"]').attributes('data-mode')).toBe('paused')
+
+    now = Date.parse('2026-12-16T03:00:00.000Z')
+    await clickBall(wrapper)
+    expect(wrapper.get('[data-testid="ball-title"]').text()).toBe('写周报')
+    expect(wrapper.get('[data-testid="ball-elapsed"]').text()).toBe('12 分钟')
+    expect(wrapper.get('[data-testid="ball-pause"]').text()).toBe('开始')
+  })
+
+  it('shows a notice and keeps 开始 enabled when emitting ball-resume fails', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-16T02:00:00.000Z'))
+    tauri.emitBallResume.mockRejectedValueOnce(new Error('emit failed'))
+    const wrapper = await mountBall()
+    await pushState(wrapper, {
+      mode: 'paused',
+      active: false,
+      taskId: 'task-1',
+      taskTitle: '写周报',
+      startedAt: baseState.startedAt,
+      endedAt: '2026-12-16T01:05:00.000Z',
+      elapsedMs: 5 * 60_000,
+      serverOffsetMs: 0,
+    })
+
+    await clickBall(wrapper)
+    await wrapper.get('[data-testid="ball-pause"]').trigger('click')
+    await settle()
+
+    expect(tauri.emitBallResume).toHaveBeenCalledWith('task-1')
+    expect(wrapper.get('[data-testid="ball-notice"]').text()).toBe('开始失败，请稍后重试')
+    expect(wrapper.get('[data-testid="ball-pause"]').text()).toBe('开始')
+    expect(wrapper.get('[data-testid="ball-pause"]').attributes('disabled')).toBeUndefined()
+  })
+
+  it('collapses and hides when a paused task becomes idle', async () => {
+    const wrapper = await mountBall()
+    await pushState(wrapper, {
+      mode: 'paused',
+      active: false,
+      taskId: 'task-1',
+      taskTitle: '写周报',
+      startedAt: baseState.startedAt,
+      endedAt: '2026-12-16T01:05:00.000Z',
+      elapsedMs: 5 * 60_000,
+      serverOffsetMs: 0,
+    })
+    await clickBall(wrapper)
+    expect(wrapper.find('[data-testid="ball-card"]').exists()).toBe(true)
+
+    await pushState(wrapper, {
+      mode: 'idle',
+      active: false,
+      taskId: null,
+      taskTitle: '记录中',
+      startedAt: null,
+      endedAt: null,
+      elapsedMs: null,
+    })
+    expect(wrapper.find('[data-testid="ball-card"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="ball"]').exists()).toBe(false)
   })
 })
